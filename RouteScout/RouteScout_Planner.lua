@@ -172,7 +172,8 @@ local function offer(c, s, minQ)
       end
       if good then
         ok[q] = true; qs[#qs + 1] = q
-        secs = secs + tt + tw * WF * speedf(s.L, d)
+        if held == "ready" then secs = secs + math.min(tt, 120) + 30      -- objectives done: just the turn-in
+        else secs = secs + tt + tw * WF * speedf(s.L, d) end
         qx = qx + qxp(base, ql, s.L)
         if str then stretch[#stretch + 1] = { q, math.floor(d + 0.5) } end
       end
@@ -425,6 +426,7 @@ function P.CharacterState(info)
   end
   local inLog = {}
   for _, q in ipairs(info.log or {}) do inLog[q] = true end
+  for _, q in ipairs(info.ready or {}) do inLog[q] = "ready" end
   return { t = 0, pen = 0, L = info.level or 1, X = info.xp or 0, pos = pos or CH[1].id, zone = info.zone or HOME,
            base = base, added = {}, zones = zones, fps = fps, path = {}, inLog = inLog }
 end
@@ -464,7 +466,10 @@ function P.Plan(s, picks, prev)
         for k = #x.path + 1, #best.path do if best.path[k].id ~= o.c.id then rest[#rest + 1] = best.path[k] end end
         local alt2 = follow(step(x, o), rest)
         if alt2.t < alt.t then alt = alt2 end
-        if (alt.t - best.t) / 60 < TIE then best = alt end
+        -- in the middle of this zone's quests: leave only for a clear gain (1.5% of the plan)
+        local tie = TIE
+        for _, q in ipairs(o.qs) do if x.inLog and x.inLog[q] then tie = math.max(TIE, best.t * 0.015 / 60) break end end
+        if (alt.t - best.t) / 60 < tie then best = alt end
         break
       end
     end

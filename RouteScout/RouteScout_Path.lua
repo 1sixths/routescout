@@ -28,7 +28,18 @@ function Path.CharacterInfo()
   info.completed = done
   info.log = {}
   local okLog, log = pcall(RS.ReadQuestLog)
-  if okLog and log then for q in pairs(log) do info.log[#info.log + 1] = q end end
+  info.ready = {}
+  if okLog and log then
+    for q, e in pairs(log) do
+      info.log[#info.log + 1] = q
+      local all = e.done
+      if not all and e.obj and #e.obj > 0 then
+        all = true
+        for _, o in ipairs(e.obj) do if o[3] ~= 1 then all = false break end end
+      end
+      if all then info.ready[#info.ready + 1] = q end
+    end
+  end
   local key = (UnitName("player") or "?") .. "-" .. ((GetRealmName and GetRealmName() ~= "" and GetRealmName()) or "Forever")
   local c = RouteScoutDB.chars and RouteScoutDB.chars[key]
   if c and c.taxi then
