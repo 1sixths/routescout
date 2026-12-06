@@ -104,8 +104,15 @@ end
 -- Is one action done, given a fresh read of the quest log?
 local function actionDone(a, log)
   if a.k == "note" then return true end
+  if a.k == "sethearth" then
+    local b = RS.Travel and RS.Travel.Bind()
+    return b ~= nil and b.inn == a.inn
+  end
   if a.k == "train" then return (RS.TrainedLevel and RS.TrainedLevel() or 0) >= (a.trainedFor or 0) end
-  if a.k == "hearth" then return currentMap() == a.map end
+  if a.k == "hearth" then
+    if a.x then local d = distanceTo(a.map, a.x, a.y); if d then return d < 100 end end
+    return currentMap() == a.map
+  end
   if a.k == "goto" then
     -- Arrived once you're anywhere in that zone: the next steps point you to the actual quests.
     return currentMap() == a.map
@@ -157,7 +164,7 @@ end
 
 -- " (2/6)" style progress, using the game's own counts.
 local function progressText(a, log)
-  if a.k == "pickup" or a.k == "turnin" or a.k == "hearth" or a.k == "note" or a.k == "fly" or a.k == "fp" or a.k == "goto" or a.k == "train" then return "" end
+  if a.k == "pickup" or a.k == "turnin" or a.k == "hearth" or a.k == "note" or a.k == "fly" or a.k == "fp" or a.k == "goto" or a.k == "train" or a.k == "sethearth" then return "" end
   local o = objectiveFor(a, log)
   if o and o[2] and o[2] > 0 then
     local color = (o[3] == 1) and "|cff00ff00" or (o[1] > 0 and "|cffffd100" or "|cffaaaaaa")

@@ -2,7 +2,7 @@
 ## Title: RouteScout
 ## Notes: Leveling path planner, guide and activity logger for WoW Forever.
 ## Author: Sam
-## Version: 0.4.5
+## Version: 0.5.0
 ## OptionalDeps: QuestieDB, Questie, TomTom
 ## SavedVariables: RouteScoutDB
 
@@ -16,6 +16,7 @@ RouteScout_Route.lua
 RouteScout_Planner.lua
 RouteScout_Pace.lua
 RouteScout_Solve.lua
+RouteScout_Travel.lua
 RouteScout_Path.lua
 RouteScout_Guide.lua
 RouteScout_Map.lua

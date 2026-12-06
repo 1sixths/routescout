@@ -150,15 +150,17 @@ local function offer(c, s, minQ)
   local C = COMFORTS[COMF]
   local La = s.L + 1
   local secs, qx, qs, ok, stretch = 0, 0, {}, {}, {}
-  local elites = {}
+  local elites, trips, tripList = {}, {}, {}
   local skipElite = GROUP == "skip"
   for _, e in ipairs(c.q) do
     local q, ql, req, st, pre, preg, tt, tw, base, mb, hk = e[1], e[2], e[3], e[4], e[5], e[6], e[7], e[8], e[9], e[10], e[11]
     local el = e[12] == 1
     local held = s.inLog and s.inLog[q]          -- already in your quest log: picked up, earlier quests done
     -- st == 0: started by a dropped item (or unknown). Only counts once it's in your log.
+    -- picked up in another zone or a city you haven't been working in: priced as a trip below
+    local away = not held and st ~= 0 and st ~= c.z and not s.zones[st] and e[13]
     if not isDone(s, q) and (held or (st ~= 0 and ql >= s.L - 5 and req <= La
-       and (st == c.z or s.zones[st]))) then
+       and (st == c.z or s.zones[st] or away))) then
       local good = true
       if held then
       elseif #pre > 0 then
@@ -175,10 +177,19 @@ local function offer(c, s, minQ)
         local room = mb >= 0 and 2 or 1
         if d <= La + C.mob + room and hk <= 5 then str = true else good = false end
       end
+      if good and away then
+        local key = e[13][1]
+        local g = trips[key]
+        if not g then g = { pos = e[13], qs = {}, xp = 0, t = 0 }; trips[key] = g; tripList[#tripList + 1] = g end
+        g.qs[#g.qs + 1] = q
+        g.t = g.t + tt + tw * (el and ELITE_T or 1) * WF * speedf(s.L, d)
+        g.xp = g.xp + qxp(base, ql, s.L)
+        good = false
+      end
       if good and el and held ~= "ready" then
         -- elite: skipped if you said so; otherwise kept only if it pays for its (much longer) time
         if not skipElite then
-          elites[#elites + 1] = { q = q, t = tt + tw * ELITE_T * WF * speedf(s.L, d), xp = qxp(base, ql, s.L) }
+          elites[#elites + 1] = { q = q, t = tt + tw * ELITE_T * WF * speedf(s.L, d), tn = tt + tw * WF * speedf(s.L, d), xp = qxp(base, ql, s.L) }
         end
         good = false
       end
@@ -194,8 +205,27 @@ local function offer(c, s, minQ)
   if #elites > 0 and secs > 0 then
     local rate = (qx + c.kr * secs * mobxp(s.L) * XR / c.mob) / secs
     for _, x in ipairs(elites) do
-      if (x.xp + c.kr * x.t * mobxp(s.L) * XR / c.mob) / x.t >= rate * 0.8 then
+      -- (elite kills take ~3x as long but give 2x the XP each)
+      if (x.xp + 2 * c.kr * x.tn * mobxp(s.L) * XR / c.mob) / x.t >= rate * 0.8 then
         qs[#qs + 1] = x.q; secs = secs + x.t; qx = qx + x.xp
+      end
+    end
+  end
+  -- Trips to pick up quests elsewhere (a city, the next zone over): there and back from this
+  -- section, kept only when those quests pay for the trip too.
+  if #tripList > 0 and secs > 0 and RS.Travel and RS.Solve then
+    local rate = (qx + c.kr * secs * mobxp(s.L) * XR / c.mob) / secs
+    local from = c.e and { c.e[1], c.e[2], c.e[3] }
+    for _, g in ipairs(tripList) do
+      local to = RS.Solve.World(g.pos[1], g.pos[2], g.pos[3])
+      if from and to then
+        local ctx = { L = s.L, fps = s.fps }
+        local trip = RS.Travel.Time(from, to, ctx) + RS.Travel.Time(to, from, ctx) + 30
+        local t = g.t + trip
+        if t < math.huge and (g.xp + c.kr * g.t * mobxp(s.L) * XR / c.mob) / t >= rate * 0.9 then
+          for _, q in ipairs(g.qs) do qs[#qs + 1] = q end
+          secs = secs + t; qx = qx + g.xp
+        end
       end
     end
   end
@@ -250,7 +280,7 @@ local function step(s, o)
   local L, X = addXP(s.L, s.X, o.xp)
   local added = copySet(s.added)
   for _, q in ipairs(o.qs) do added[q] = true end
-  local probe = { base = s.base, added = added, zones = s.zones, L = L, X = X, inLog = s.inLog }
+  local probe = { base = s.base, added = added, zones = s.zones, L = L, X = X, inLog = s.inLog, fps = s.fps }
   for _ = 1, 6 do
     if L >= 60 then break end
     probe.L, probe.X = L, X
@@ -262,6 +292,10 @@ local function step(s, o)
     L, X = addXP(L, X, mx)
   end
   local zones = copySet(s.zones); zones[o.c.z] = true
+  -- a trip to pick up quests elsewhere also counts as having been there
+  local stOf = {}
+  for _, e in ipairs(o.c.q) do stOf[e[1]] = e[4] end
+  for _, q in ipairs(qs) do local st = stOf[q]; if st and st ~= 0 then zones[st] = true end end
   local fps = copySet(s.fps)
   for _, f in ipairs(o.c.fpn or {}) do fps[f] = true end      -- flight masters you pass while doing the section
   local path = {}
@@ -616,6 +650,8 @@ function P.TravelHow(posKey, L, fps, c)
 end
 
 function P.FlightPathsInZone(z) return FPZ[z] or {} end
+function P.Flights(fps) return (flights(fps)) end
+function P.FlightIndex(id) return FPI[id] end
 function P.FlightMaster(id) local i = FPI[id]; return i and W.travel.fps[i] end
 
 P._internals = { offer = offer, makeOpt = makeOpt, options = options, step = step, complete = complete, travel = travel }

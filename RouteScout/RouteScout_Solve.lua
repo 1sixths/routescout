@@ -152,10 +152,30 @@ function Solve.Section(secSteps, want, ctx)
   local byKey = {}
   for _, x in ipairs(stops) do byKey[x.key] = x end
   local start = ctx.start or stops[1].pos
+  -- Getting from one stop to the next: on foot nearby; across zones the travel module also tries
+  -- flights and your hearthstone (only when it's off cooldown by then; using it starts the cooldown).
+  local H = ctx.hearth
+  local memo = {}
+  local function hop(a, b, t, hr)
+    if not a or not b then return 0, nil end
+    local d = dist(a, b)
+    if not ctx.travel or (a[1] == b[1] and d < 2000) then return d * 1.25 / speed, nil end
+    local avail = H and t >= (hr or 0)
+    local ma = memo[a]; if not ma then ma = {}; memo[a] = ma end
+    local mb = ma[b]; if not mb then mb = {}; ma[b] = mb end
+    local k = avail and 1 or 2
+    if not mb[k] then
+      local secs, how = ctx.travel(a, b, avail and H or nil)
+      mb[k] = { secs, how }
+    end
+    return mb[k][1], mb[k][2]
+  end
   local function cost(route)
-    local c, at = 0, start
+    local c, at, hr = 0, start, H and H.readyAt or 0
     for _, s in ipairs(route) do
-      c = c + dist(at, s.pos) * 1.25 / speed + s.work
+      local tt, how = hop(at, s.pos, c, hr)
+      if how and how.mode == "hearth" then hr = c + tt + (H.cd or 3600) end
+      c = c + tt + s.work
       at = s.endpos or s.pos or at
     end
     return c
@@ -241,6 +261,8 @@ function Solve.Section(secSteps, want, ctx)
   local function fresh()
     local keyT = { start and string.format("%d:%d:%d", start[1] or 0, math.floor((start[2] or 0) / 40), math.floor((start[3] or 0) / 40)) or "-" }
     for _, x in ipairs(stops) do keyT[#keyT + 1] = x.key end
+    keyT[#keyT + 1] = H and (H.readyAt <= 0 and "H" or "h") or "-"
+    keyT[#keyT + 1] = ctx.quick and "q" or "f"
     local ck = table.concat(keyT, ",")
     local hit = Solve.cache[ck]
     if hit then
@@ -250,7 +272,7 @@ function Solve.Section(secSteps, want, ctx)
     end
     local route = {}
     for _, x in ipairs(topoOrder(stops)) do insertCheapest(route, x) end
-    improve(route)
+    if not ctx.quick then improve(route) end
     local keys = {}
     for _, x in ipairs(route) do keys[#keys + 1] = x.key end
     Solve.cacheN = Solve.cacheN + 1
@@ -347,10 +369,23 @@ function Solve.Section(secSteps, want, ctx)
 
   -- 3) group stops that are next to each other into steps
   local steps, last = {}, nil
-  local at, el = start, 0
+  local at, el, hr = start, 0, H and H.readyAt or 0
   for _, s in ipairs(route) do
     local a0 = s.acts[1]
-    el = el + dist(at, s.pos) * 1.25 / speed
+    local tt, how = hop(at, s.pos, el, hr)
+    el = el + tt
+    if how and how.mode == "hearth" then
+      hr = el + (H.cd or 3600)
+      local inn = how.inn or {}
+      steps[#steps + 1] = { map = inn.ui, x = inn.x, y = inn.y, dt = el - tt, actions = { { k = "hearth", q = 0, quest = "",
+        map = inn.ui, x = inn.x, y = inn.y, text = string.format("Use your Hearthstone (to %s)", inn.inn or inn.name or "your inn") } } }
+      last = nil
+    elseif how and how.mode == "fly" then
+      steps[#steps + 1] = { map = how.from.ui, x = how.from.x, y = how.from.y, dt = el - tt, actions = { { k = "fly", q = 0, quest = "",
+        map = how.from.ui, x = how.from.x, y = how.from.y, lmap = how.to.ui, lx = how.to.x, ly = how.to.y,
+        text = string.format("Fly from %s to %s", how.from.name or "?", how.to.name or "?") } } }
+      last = nil
+    end
     if last and last.w and s.pos and dist(last.w, s.pos) <= MERGE_YD then
       for _, a in ipairs(s.acts) do table.insert(last.actions, a) end
     else

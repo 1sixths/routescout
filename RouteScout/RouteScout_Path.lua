@@ -248,6 +248,47 @@ function Path.Route()
   local fps = {}
   for k in pairs(info and info.fps or {}) do fps[k] = true end
   local L = info and info.L or UnitLevel("player")
+  -- Your hearthstone (where it's set, when it's ready) and where you are, for trips across zones.
+  local hearth = RS.Travel and RS.Travel.HearthState()
+  local me
+  do
+    local map = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+    local pm = map and C_Map.GetPlayerMapPosition and C_Map.GetPlayerMapPosition(map, "player")
+    if pm and RS.Solve then local px, py = pm:GetXY(); me = RS.Solve.World(map, px * 100, py * 100) end
+  end
+  local prevEnd
+  -- Finished quests that turn in somewhere none of the next sections go (a city, an old zone):
+  -- price the trip from here (walk, fly or hearth back) and fit them into the section you're
+  -- starting, if they're worth it. The section's own ordering decides when.
+  local away, awayNotes = {}, {}
+  do
+    local maps = {}
+    local n = 0
+    for _, sg in ipairs(d.segs) do
+      local cc = sg.id ~= "grind" and P.Chunk(sg.id)
+      if cc then maps[cc.eu[1]] = true; n = n + 1; if n >= SHOW_SEGMENTS then break end end
+    end
+    for q in pairs(ready) do
+      local ti = turnins[q]
+      if ti and not maps[ti.map] and me and RS.Travel then
+        local w = RS.Solve.World(ti.map, ti.x, ti.y)
+        if w and w[1] == me[1] then
+          local ctx = { L = L, fps = fps, hearth = hearth, t = math.huge }
+          local trip = RS.Travel.Time(me, w, { L = L, fps = fps }) + RS.Travel.Time(w, me, ctx) + 30
+          local v = value(q, L)
+          if v == math.huge or (rate > 0 and v / trip * 3600 >= rate) then
+            away[#away + 1] = { k = "turnin", q = q, quest = ti.quest, text = string.format("Turn in '%s'%s (already done)", ti.quest or "?", ti.npc ~= "" and (" to " .. ti.npc) or ""),
+              map = ti.map, x = ti.x, y = ti.y }
+          else
+            local zn = C_Map and C_Map.GetMapInfo and (C_Map.GetMapInfo(ti.map) or {}).name or "another zone"
+            awayNotes[#awayNotes + 1] = { k = "note", q = 0, quest = "", text = string.format("Not worth the trip: '%s' turns in at %s (~%d min there and back for %d XP). Hand it in if you're there anyway.",
+              ti.quest or "?", zn, math.floor(trip / 60 + .5), v) }
+          end
+          ready[q] = nil
+        end
+      end
+    end
+  end
   -- Time to train? New spell ranks come every 2 levels: once you're 2+ behind, point to your
   -- nearest class trainer on this continent first (skip it with Next if you'd rather wait).
   local tl = RS.TrainedLevel and RS.TrainedLevel()
@@ -291,7 +332,23 @@ function Path.Route()
         -- getting there
         local acts = {}
         local hereNow = shown == 1 and C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player") == c.eu[1]
-        if posKey and not hereNow then
+        -- hearthing there beats flying/walking? (only when it's off cooldown by the time you leave)
+        local viaHearth = false
+        if not hereNow and hearth and hearth.w and RS.Travel and t >= (hearth.readyAt or 0) then
+          local from = (shown == 1 and me) or prevEnd
+          local dest = RS.Solve.World(c.eu[1], c.eu[2], c.eu[3])
+          if from and dest then
+            local plain = RS.Travel.Time(from, dest, { L = seg.L0, fps = fps })
+            local hs, how = RS.Travel.Time(from, dest, { L = seg.L0, fps = fps, hearth = hearth, t = math.huge })
+            if how and how.mode == "hearth" and hs < plain - 60 then
+              viaHearth = true
+              acts[#acts + 1] = { k = "hearth", q = 0, quest = "", map = hearth.inn.ui, x = hearth.inn.x, y = hearth.inn.y,
+                text = string.format("Use your Hearthstone (to %s) - quicker than %s", hearth.inn.inn or hearth.inn.name or "your inn", "the trip by road or flight") }
+              hearth.readyAt = t + (hearth.cd or 3600)
+            end
+          end
+        end
+        if posKey and not hereNow and not viaHearth then
           local how = P.TravelHow(posKey, L, fps, c)
           if how then
             acts[#acts + 1] = { k = "fly", q = 0, quest = "", text = string.format("Fly from %s to %s", how.from.name, how.to.name),
@@ -315,6 +372,10 @@ function Path.Route()
         -- Finished quests in your log that turn in in this zone: hand them in if it's on the way or
         -- pays for the trip; otherwise just say so (abandon to free the slot if you need it).
         local here = {}
+        if shown == 1 then
+          for _, a in ipairs(away) do here[#here + 1] = a end; away = {}
+          for _, a in ipairs(awayNotes) do acts[#acts + 1] = a end; awayNotes = {}
+        end
         for q in pairs(ready) do
           local ti = turnins[q]
           if ti and ti.map == eu[1] then
@@ -375,11 +436,45 @@ function Path.Route()
         local now = GetTime and GetTime() or 0
         local solved, _, _, info
         if RS.Solve then
-          solved, _, _, info = RS.Solve.Section(sec, want, {
-            log = log, L = seg.L0, start = start, extra = here, pre = P.Prereqs,
-            keep = keep, force = keep and lk.force, hold = keep and lk.sw and now - lk.sw < 60,
-            here = shown == 1 and hereNow and start or nil,
-            done = function(q) return doneQ and doneQ(q) end })
+          local segL = seg.L0
+          local function travelFn(a, b, h)
+            return RS.Travel.Time(a, b, { L = segL, fps = fps, hearth = h, t = h and math.huge or 0 })
+          end
+          local function solveWith(h)
+            return RS.Solve.Section(sec, want, {
+              log = log, L = seg.L0, start = start, extra = here, pre = P.Prereqs,
+              keep = keep, force = keep and lk.force, hold = keep and lk.sw and now - lk.sw < 60,
+              here = shown == 1 and hereNow and start or nil,
+              travel = RS.Travel and travelFn or nil, hearth = h, quick = shown > 2,
+              done = function(q) return doneQ and doneQ(q) end })
+          end
+          local hs
+          if hearth and hearth.w then
+            hs = { w = hearth.w, inn = hearth.inn, cd = hearth.cd, readyAt = math.max(0, (hearth.readyAt or 0) - t) }
+          end
+          local cost
+          solved, _, cost, info = solveWith(hs)
+          -- Would setting your hearth at this section's inn save time (a trip out and a hearth back)?
+          if RS.Travel and solved and cost then
+            local crossing = false
+            for _, st in ipairs(solved) do if st.map and st.map ~= eu[1] then crossing = true break end end
+            local inn = crossing and RS.Travel.NearestInn(RS.Solve.World(eu[1], eu[2], eu[3]), 1500)
+            if inn and inn.ui == eu[1] and not (hs and hs.inn and hs.inn.ui == inn.ui and hs.inn.x == inn.x) then
+              local altH = { w = RS.Solve.World(inn.ui, inn.x, inn.y), inn = { ui = inn.ui, x = inn.x, y = inn.y, inn = inn.name, name = inn.name },
+                cd = hs and hs.cd or 3600, readyAt = hs and hs.readyAt or 0 }
+              local walkIn = RS.Travel.Time(start, altH.w, { L = seg.L0 }) + 20
+              local s2, _, c2, i2 = solveWith(altH)
+              if s2 and c2 and c2 + walkIn < cost - 120 then
+                solved, info, hs = s2, i2, altH
+                table.insert(solved, 1, { map = inn.ui, x = inn.x, y = inn.y, dt = 0, actions = { { k = "sethearth", q = 0, quest = "", inn = inn.name,
+                  map = inn.ui, x = inn.x, y = inn.y, text = string.format("Set your hearth with %s: you'll hearth back here (saves ~%d min)", inn.name, math.floor((cost - c2 - walkIn) / 60 + .5)) } } })
+                if hearth then hearth.inn, hearth.w = altH.inn, altH.w end
+              end
+            end
+          end
+          for _, st in ipairs(solved or {}) do
+            for _, a in ipairs(st.actions) do if a.k == "hearth" and hearth then hearth.readyAt = t + (st.dt or 0) + (hearth.cd or 3600) end end
+          end
         end
         if lockIt and info then
           if not keep then
@@ -454,6 +549,7 @@ function Path.Route()
           end
         end
         t = t + (seg.min or 0) * 60
+        prevEnd = RS.Solve and c.xu and RS.Solve.World(c.xu[1], c.xu[2], c.xu[3])
         posKey = seg.id
         L = seg.L1
       end
