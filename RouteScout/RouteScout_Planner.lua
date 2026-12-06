@@ -15,7 +15,7 @@ local COMFORTS = {
 P.COMFORTS = COMFORTS
 P.ORDER = { "harder", "medium", "easier" }
 local COMF = "medium"
-local START_ZONES = { [85] = true, [14] = true, [215] = true }
+local START_ZONES = { [85] = true, [14] = true, [215] = true, [12] = true, [1] = true, [141] = true }
 local HOME = 85
 local TIE = 10                            -- minutes: closer than this is within the search's wobble
 
@@ -261,7 +261,8 @@ local function complete(s, beam, branch)
       else
         local g = grindRate(x.L)
         local good = {}
-        for _, o in ipairs(options(x, branch)) do if o.xp / (o.secs + o.tr) > g then good[#good + 1] = o end end
+        -- (below level 6 the kill-time model overrates grinding: starting areas always quest)
+        for _, o in ipairs(options(x, branch)) do if x.L < 6 or o.xp / (o.secs + o.tr) > g then good[#good + 1] = o end end
         if #good == 0 then nx[#nx + 1] = grind(x) end
         for _, o in ipairs(good) do nx[#nx + 1] = step(x, o) end
       end
@@ -295,7 +296,19 @@ end
 ---------------------------------------------------------------------------
 function P.Ready() return W ~= nil end
 
+-- Both factions' data ship in the addon: keep the one for this character, drop the other.
+local function pickFaction()
+  local f = UnitFactionGroup and UnitFactionGroup("player")
+  if f == "Alliance" and _G.RouteScoutWorldAlliance then
+    _G.RouteScoutWorld, _G.RouteScoutSections = _G.RouteScoutWorldAlliance, _G.RouteScoutSectionsAlliance
+  end
+  if f == "Alliance" or f == "Horde" then
+    _G.RouteScoutWorldAlliance, _G.RouteScoutSectionsAlliance = nil, nil
+  end
+end
+
 function P.Init()
+  pickFaction()
   W = _G.RouteScoutWorld
   if not W then return false end
   PRM = W.p
@@ -361,7 +374,7 @@ function P.SetComfort(k)
   RouteScoutDB.settings.comfort = k
 end
 
-local RACE_HOME = { Scourge = 85, Undead = 85, Orc = 14, Troll = 14, Tauren = 215 }
+local RACE_HOME = { Scourge = 85, Undead = 85, Orc = 14, Troll = 14, Tauren = 215, Human = 12, Dwarf = 1, Gnome = 1, NightElf = 141 }
 
 -- The character as a planner state.
 function P.CharacterState(info)
@@ -379,7 +392,7 @@ function P.CharacterState(info)
   local anyTaxi = false
   for id, st in pairs(info.taxi or {}) do anyTaxi = true; if FPI[id] and st ~= 2 then fps[id] = true end end
   if not anyTaxi then for z in pairs(zones) do for _, f in ipairs(FPZ[z] or {}) do fps[f] = true end end end
-  HOME = RACE_HOME[info.race or ""] or 85
+  HOME = RACE_HOME[info.race or ""] or ((UnitFactionGroup and UnitFactionGroup("player") == "Alliance") and 12 or 85)
   -- Where you are: the nearest section end point on your continent.
   local pos, bd = nil, math.huge
   if info.world then

@@ -1,6 +1,6 @@
 # RouteScout
 
-A leveling path planner and guide addon for **WoW Forever** (Horde for now; Alliance coming).
+A leveling path planner and guide addon for **WoW Forever** (Horde and Alliance).
 It plans your road to 60 zone by zone, then orders each zone's quests for your character as it is
 right now: chains, follow-ups and turn-ins done together, from wherever you're standing.
 

@@ -239,7 +239,8 @@ function Path.Route()
         for _, q in ipairs(seg.qs or {}) do want[q] = true end
         -- getting there
         local acts = {}
-        if posKey then
+        local hereNow = shown == 1 and C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player") == c.eu[1]
+        if posKey and not hereNow then
           local how = P.TravelHow(posKey, L, fps, c)
           if how then
             acts[#acts + 1] = { k = "fly", q = 0, quest = "", text = string.format("Fly from %s to %s", how.from.name, how.to.name),
@@ -247,7 +248,6 @@ function Path.Route()
           end
         end
         local eu = c.eu
-        local hereNow = shown == 1 and C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player") == eu[1]
         if not hereNow then acts[#acts + 1] = { k = "goto", q = 0, quest = "", text = string.format("Head to %s (%s)", c.label or c.name, seg.pick and "your pick" or "suggested"),
           map = eu[1], x = eu[2], y = eu[3] } end
         if #acts == 0 then acts[1] = { k = "note", q = 0, quest = "", text = string.format("You're in %s: start here.", c.label or c.name) } end
