@@ -320,32 +320,6 @@ function Path.Route()
       end
     end
   end
-  -- Time to train? New spell ranks come every 2 levels: once you're 2+ behind, point to your
-  -- nearest class trainer on this continent first (skip it with Next if you'd rather wait).
-  local tl = RS.TrainedLevel and RS.TrainedLevel()
-  local lvl = UnitLevel("player") or L
-  local W = _G.RouteScoutWorld
-  local cls = UnitClass and select(2, UnitClass("player"))
-  if tl and lvl - tl >= 2 and W and W.trainers and cls and W.trainers[cls] and RS.Solve then
-    local me
-    local map = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
-    local pm = map and C_Map.GetPlayerMapPosition and C_Map.GetPlayerMapPosition(map, "player")
-    if pm then local px, py = pm:GetXY(); me = RS.Solve.World(map, px * 100, py * 100) end
-    local best, bd
-    for _, tr in ipairs(W.trainers[cls]) do
-      local w = RS.Solve.World(tr.ui, tr.x, tr.y)
-      if me and w and w[1] == me[1] then
-        local dd = math.sqrt((w[2] - me[2]) ^ 2 + (w[3] - me[3]) ^ 2)
-        if not bd or dd < bd then best, bd = tr, dd end
-      end
-    end
-    if best then
-      local zn = (C_Map.GetMapInfo and C_Map.GetMapInfo(best.ui) or {}).name or "town"
-      steps[#steps + 1] = { map = best.ui, zone = zn, x = best.x, y = best.y, t = 0, level = lvl, actions = {
-        { k = "train", q = 0, quest = "", trainedFor = lvl, map = best.ui, x = best.x, y = best.y,
-          text = string.format("Train: visit %s (%s) - you last trained at level %d", best.name, zn, tl) } } }
-    end
-  end
   local shown = 0
   for _, seg in ipairs(d.segs) do
     if shown >= SHOW_SEGMENTS then break end
@@ -639,6 +613,60 @@ function Path.Route()
         prevEnd = RS.Solve and c.xu and RS.Solve.World(c.xu[1], c.xu[2], c.xu[3])
         posKey = seg.id
         L = seg.L1
+      end
+    end
+  end
+  -- Time to train? New spell ranks come every 2 levels. Train where the route passes one of your
+  -- class trainers; if it doesn't soon, a detour when you're far enough behind to make it worth it
+  -- (4+ levels: up to ~5 min; 6+ levels: whatever it takes).
+  do
+    local tl = RS.TrainedLevel and RS.TrainedLevel()
+    local lvl = UnitLevel("player") or L
+    local W = _G.RouteScoutWorld
+    local cls = UnitClass and select(2, UnitClass("player"))
+    local list = W and W.trainers and cls and W.trainers[cls]
+    if tl and lvl - tl >= 2 and list and RS.Solve then
+      local gap = lvl - tl
+      local tw = {}
+      for _, tr in ipairs(list) do tw[#tw + 1] = { tr = tr, w = RS.Solve.World(tr.ui, tr.x, tr.y) } end
+      local function zoneName(ui) return (C_Map and C_Map.GetMapInfo and (C_Map.GetMapInfo(ui) or {}).name) or "town" end
+      local function trainStep(tr, text)
+        return { map = tr.ui, zone = zoneName(tr.ui), x = tr.x, y = tr.y, t = 0, level = lvl, actions = {
+          { k = "train", q = 0, quest = "", trainedFor = lvl, map = tr.ui, x = tr.x, y = tr.y, text = text } } }
+      end
+      -- along the route: a step (or a flight's landing) within ~400 yards of a trainer
+      local placed = false
+      for i = 1, math.min(#steps, 80) do
+        local st = steps[i]
+        local pts = {}
+        if st.map and st.x then pts[#pts + 1] = RS.Solve.World(st.map, st.x, st.y) end
+        for _, a in ipairs(st.actions) do
+          if a.k == "fly" and a.lmap then pts[#pts + 1] = RS.Solve.World(a.lmap, a.lx, a.ly) end
+          if a.k == "hearth" and a.map and a.x then pts[#pts + 1] = RS.Solve.World(a.map, a.x, a.y) end
+        end
+        for _, p in ipairs(pts) do
+          for _, x in ipairs(tw) do
+            if p and x.w and p[1] == x.w[1] and math.sqrt((p[2] - x.w[2]) ^ 2 + (p[3] - x.w[3]) ^ 2) <= 400 then
+              table.insert(steps, i + 1, trainStep(x.tr, string.format("Train with %s (%s) - on your way; you last trained at level %d", x.tr.name, zoneName(x.tr.ui), tl)))
+              placed = true
+              break
+            end
+          end
+          if placed then break end
+        end
+        if placed then break end
+      end
+      if not placed and gap >= 4 and me and RS.Travel then
+        local best, bt
+        for _, x in ipairs(tw) do
+          if x.w and x.w[1] == me[1] then
+            local t = RS.Travel.Time(me, x.w, { L = lvl, fps = fps }) + RS.Travel.Time(x.w, me, { L = lvl, fps = fps, hearth = hearth, t = math.huge }) + 60
+            if not bt or t < bt then best, bt = x.tr, t end
+          end
+        end
+        if best and (gap >= 6 or bt <= 300) then
+          table.insert(steps, 1, trainStep(best, string.format("Detour to train with %s (%s): ~%d min there and back - you're %d levels behind", best.name, zoneName(best.ui), math.floor(bt / 60 + .5), gap)))
+        end
       end
     end
   end

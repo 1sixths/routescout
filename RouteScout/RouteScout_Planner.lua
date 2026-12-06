@@ -85,6 +85,21 @@ local function knownKey(fps)
   return table.concat(k, ","), k
 end
 
+-- Travel between any two places, remembered (it's asked the same things many times while planning).
+local TTC = {}
+local function fpsKey(st)
+  local k = st._fk
+  if not k then k = knownKey(st.fps or {}); st._fk = k end
+  return k
+end
+local function ttime(a, b, st)
+  local k = a[1] .. ":" .. math.floor(a[2] / 40) .. ":" .. math.floor(a[3] / 40) .. ">" .. b[1] .. ":" .. math.floor(b[2] / 40) .. ":" .. math.floor(b[3] / 40)
+            .. (st.L < 40 and "s" or "f") .. fpsKey(st)
+  local v = TTC[k]
+  if not v then v = RS.Travel.Time(a, b, { L = st.L, fps = st.fps }); TTC[k] = v end
+  return v
+end
+
 local function flights(fps)
   local key, k = knownKey(fps)
   if flyCache[key] then return flyCache[key], key end
@@ -147,7 +162,7 @@ local function travel(s, c)
     if not v then
       local from = pc and cworld(pc, "x")
       local to = cworld(c, "e")
-      v = (from and to) and RS.Travel.Time(from, to, { L = s.L, fps = s.fps }) or 1800
+      v = (from and to) and ttime(from, to, s) or 1800
       DTC[key] = v
     end
     return v
@@ -272,13 +287,12 @@ local function offer(c, s, minQ)
     for _, g in ipairs(tripList) do
       local to = RS.Solve.World(g.pos[1], g.pos[2], g.pos[3])
       if from and to then
-        local ctx = { L = s.L, fps = s.fps }
-        local trip = RS.Travel.Time(from, to, ctx) + RS.Travel.Time(to, from, ctx) + 30
+        local trip = ttime(from, to, s) + ttime(to, from, s) + 30
         -- or on the way here from the last section (e.g. through a city's zeppelin or flight master)
         local pc = s.path and #s.path > 0 and s.zone ~= c.z and s.pos and CHBYID[s.pos]
         local prev = pc and pc.x and { pc.x[1], pc.x[2], pc.x[3] }
         if prev and pc ~= c then
-          local onWay = RS.Travel.Time(prev, to, ctx) + RS.Travel.Time(to, from, ctx) - RS.Travel.Time(prev, from, ctx) + 30
+          local onWay = ttime(prev, to, s) + ttime(to, from, s) - ttime(prev, from, s) + 30
           if onWay < trip then trip = math.max(30, onWay) end
         end
         local t = g.t + trip
@@ -346,10 +360,10 @@ local function dungeonOffer(dc, s)
             if w and ent then
               local cost
               if which == "pick" then
-                cost = 2 * RS.Travel.Time(ent, w, ctx)
-                if from then cost = math.min(cost, RS.Travel.Time(from, w, ctx) + RS.Travel.Time(w, ent, ctx) - RS.Travel.Time(from, ent, ctx)) end
+                cost = 2 * ttime(ent, w, s)
+                if from then cost = math.min(cost, ttime(from, w, s) + ttime(w, ent, s) - ttime(from, ent, s)) end
               else
-                cost = RS.Travel.Time(ent, w, ctx)          -- on your way out, toward what's next
+                cost = ttime(ent, w, s)          -- on your way out, toward what's next
               end
               extra = extra + math.max(30, cost)
             end
@@ -381,29 +395,17 @@ end
 
 local function options(s, limit)
   local out = {}
+  -- A zone's slower quests (extras) count when they beat the best other choice (or grinding):
+  -- the best rate seen one step earlier stands in for "the best other choice" (one pass, not two).
+  s.xbar = math.max(grindRate(s.L) * 1.1, s.xbarHint or 0)
   for _, c in ipairs(CH) do
     local o = makeOpt(s, c)
     if o then out[#out + 1] = o end
   end
-  -- Second look with the extras: a zone's slower quests are still worth it when they beat the
-  -- best other choice here (or grinding).
-  do
-    local best = 0
-    for _, o in ipairs(out) do if o.rate > best then best = o.rate end end
-    s.xbar = math.max(grindRate(s.L) * 1.1, best * 0.8)
-    local have = {}
-    for i, o in ipairs(out) do have[o.c] = i end
-    for _, c in ipairs(CH) do
-      if c.hasX then
-        local o = makeOpt(s, c)
-        if o then
-          local i = have[c]
-          if not i then out[#out + 1] = o elseif #o.qs > #out[i].qs then out[i] = o end
-        end
-      end
-    end
-    s.xbar = nil
-  end
+  s.xbar = nil
+  local best = 0
+  for _, o in ipairs(out) do if o.rate > best then best = o.rate end end
+  s.bestRate = best
   if #out == 0 then
     -- nothing with a full set of quests: a smaller trip (slower quests included, as long as
     -- they beat grinding) still beats grinding
@@ -486,7 +488,11 @@ local function complete(s, beam, branch)
         -- Grinding is a last resort: when there's nothing to quest, or as a short top-up (20 min
         -- or less to the next level) that the search keeps only if it pays off later.
         local opts = options(x, branch)
-        for _, o in ipairs(opts) do nx[#nx + 1] = step(x, o) end
+        for _, o in ipairs(opts) do
+          local n = step(x, o)
+          n.xbarHint = (x.bestRate or 0) * 0.8
+          nx[#nx + 1] = n
+        end
         local need = ((XPN[x.L] or 0) - x.X) / grindRate(x.L)
         if #opts == 0 or (x.L >= 6 and need <= 1200) then nx[#nx + 1] = grind(x) end
       end
@@ -555,7 +561,7 @@ function P.Init()
     for k, c in ipairs(list) do c.label = #list > 1 and (c.name .. " part " .. k) or c.name end
   end
   -- Dungeons as options: a pseudo-section at the entrance (sections and dungeons share the list)
-  DG, DTC = {}, {}
+  DG, DTC, TTC = {}, {}, {}
   for i, d in ipairs(W.dungeons or {}) do
     local e = RS.Solve and RS.Solve.World(d.e[1], d.e[2], d.e[3])
     if e then
@@ -745,20 +751,17 @@ end
 
 -- The choice tree: for each of the first n steps of plan res, the chosen section and the best
 -- other choices at that point, each with what it does to the whole trip (minutes).
--- Dungeons are judged on the whole trip: the search can over-value a dungeon early on, so the
--- plan without them is tried too and the quicker one wins (unless you picked a dungeon).
+-- Dungeons are judged as alternatives (the choice list shows each one's +/- minutes against the
+-- plan): the plan itself is built without them unless you picked one. Building it with them
+-- costs a lot of time and, in testing, never came out ahead.
 function P.Plan(s, picks, prev)
-  if DUNG ~= "suggest" or #DG == 0 then return planOnce(s, picks, prev) end
-  local a = planOnce(s, picks, prev)
-  for _, id in ipairs(picks or {}) do if tostring(id):sub(1, 3) == "dg:" then return a end end
-  local hasD = false
-  for _, sg in ipairs(a.best.path) do if tostring(sg.id):sub(1, 3) == "dg:" then hasD = true break end end
-  if not hasD then return a end
+  for _, id in ipairs(picks or {}) do if tostring(id):sub(1, 3) == "dg:" then return planOnce(s, picks, prev) end end
+  if DUNG ~= "suggest" then return planOnce(s, picks, prev) end
   DUNG = "never"
-  local ok, b = pcall(planOnce, s, picks, nil)
+  local ok, res = pcall(planOnce, s, picks, prev)
   DUNG = "suggest"
-  if ok and b and b.best.t < a.best.t - 60 then return b end
-  return a
+  if not ok then error(res) end
+  return res
 end
 
 function P.Tree(res, n, alts)

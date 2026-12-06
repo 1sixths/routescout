@@ -518,6 +518,7 @@ end
 
 -- The path changed (re-planned or you picked a zone): rebuild the route, keep your place when
 -- the route is the same, and redraw.
+local prevSteps
 local function stepKey(st)
   local a = st and st.actions and st.actions[1]
   return a and (tostring(a.k) .. "|" .. tostring(a.q) .. "|" .. tostring(a.text)) or nil
@@ -527,6 +528,7 @@ function G.Reload()
   local before = activeRoute
   local s = state()
   local oldKey = before and before.steps and stepKey(before.steps[s.index])
+  prevSteps = before and before.steps
   activeRoute = findRoute()
   local r = route()
   if not r then return end
@@ -538,6 +540,17 @@ function G.Reload()
     local found
     for i, st in ipairs(r.steps) do if stepKey(st) == oldKey then found = i break end end
     if found then s.index = found elseif s.index > #r.steps then s.index = 1 end
+    -- a new step that wasn't there before (e.g. "train here") ahead of where you are: go to it
+    if found and found > 1 then
+      local oldKeys = {}
+      for _, st in ipairs(prevSteps or {}) do local k = stepKey(st); if k then oldKeys[k] = true end end
+      for i = 1, found - 1 do
+        local st = r.steps[i]
+        local k = stepKey(st)
+        local a = st.actions and st.actions[1]
+        if k and not oldKeys[k] and a and (a.k == "train" or a.k == "sethearth") then s.index = i break end
+      end
+    end
   end
   if not before and s.shown ~= false then G.Toggle(true) end
   if frame and frame:IsShown() then pcall(G.Check) end

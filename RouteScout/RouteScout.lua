@@ -13,7 +13,7 @@ local ADDON = ...
 local RS = {}
 _G.RouteScout = RS
 
-local VERSION = "0.6.0"
+local VERSION = "0.6.1"
 RS.VERSION = VERSION
 local SAMPLE_EVERY = 2          -- seconds between activity samples
 local MAX_SAMPLES = 150000      -- per session safety cap (~83 hours)
@@ -729,6 +729,7 @@ H.QUEST_GREETING, H.QUEST_PROGRESS, H.QUEST_FINISHED = opener("quest"), opener("
 H.TAXIMAP_CLOSED = closer
 -- Opening your class trainer counts as training (for the "time to train" reminder).
 H.TRAINER_SHOW = function()
+  if IsTradeskillTrainer and IsTradeskillTrainer() then return end    -- a profession trainer
   local c = DB.chars[charKey()]
   if not c then return end
   c.trained = UnitLevel("player")
@@ -909,6 +910,7 @@ local function help()
   say("/rscout replan  - plan your path again from where you are now")
   say("/rscout reorder - re-order the section you're in from where you stand")
   say("/rscout pace  - how fast you kill (used to time quests and judge grinding)")
+  say("/rscout trained <level> - the level you last trained at (for the training reminder)")
   say("/rscout minimap on|off  - show or hide the minimap button")
   say("/rscout log on|off  - pause or resume activity logging")
   say("/rscout probe  - show which game functions this client supports")
@@ -933,6 +935,11 @@ SlashCmdList.ROUTESCOUT = function(msg)
     if not ok then recordError("guide cmd", err); say("Guide error recorded.") end
   elseif cmd == "map" then
     if RS.Map then local ok, err = pcall(RS.Map.Toggle); if not ok then recordError("map", err); say("Map error recorded.") end end
+  elseif cmd == "trained" then
+    local c = DB.chars[charKey()]
+    local n = tonumber(arg or "")
+    if c and n then c.trained = n; say("Got it: you last trained at level %d.", n); if RS.Guide then pcall(RS.Guide.Reload) end
+    else say("Usage: /rscout trained <level>  (the level you last visited your class trainer)") end
   elseif cmd == "pace" then
     say(RS.Pace and RS.Pace.Describe() or "Pace tracking not loaded.")
   elseif cmd == "reorder" then
