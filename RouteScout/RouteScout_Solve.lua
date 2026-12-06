@@ -189,6 +189,8 @@ function Solve.Section(secSteps, want, ctx)
       c = c + tt + s.work
       at = s.endpos or s.pos or at
     end
+    -- end toward where you go next (the next zone part, the town on the way)
+    if ctx.finish then c = c + (hop(at, ctx.finish, c, hr)) end
     return c
   end
   -- the place a stop may go: after everything it needs, before everything that needs it
@@ -274,6 +276,7 @@ function Solve.Section(secSteps, want, ctx)
     for _, x in ipairs(stops) do keyT[#keyT + 1] = x.key end
     keyT[#keyT + 1] = H and (H.readyAt <= 0 and "H" or "h") or "-"
     keyT[#keyT + 1] = ctx.quick and "q" or "f"
+    keyT[#keyT + 1] = ctx.finish and string.format("%d:%d:%d", ctx.finish[1] or 0, math.floor((ctx.finish[2] or 0) / 100), math.floor((ctx.finish[3] or 0) / 100)) or "-"
     local ck = table.concat(keyT, ",")
     local hit = Solve.cache[ck]
     if hit then

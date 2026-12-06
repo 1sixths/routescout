@@ -93,7 +93,7 @@ function Path.Recalc(cb)
   plog("PLANSTART", why)
   P.Run(function()
     local res = P.Plan(s, d.picks, d.sugg)
-    res.tree = P.Tree(res, 6, 2)
+    res.tree = res.rows
     return res
   end, function(res, err)
     busy = false
@@ -267,7 +267,7 @@ function Path.Route()
     local pm = map and C_Map.GetPlayerMapPosition and C_Map.GetPlayerMapPosition(map, "player")
     if pm and RS.Solve then local px, py = pm:GetXY(); me = RS.Solve.World(map, px * 100, py * 100) end
   end
-  local prevEnd
+  local prevEnd, prevZone, trainPlanned
   -- Quests coming up that need bought items (crafted goods from the auction house, or a bank alt).
   local function needsFor(q)
     local list = P.BuyItems and P.BuyItems(q)
@@ -312,7 +312,10 @@ function Path.Route()
     end
     for q in pairs(ready) do
       local ti = turnins[q]
-      if ti and not maps[ti.map] and me and RS.Travel then
+      -- (in a town: left for the town stop on the way to the next zone, when there is one)
+      local inTown = false
+      if ti and RS.Travel and #d.segs > 1 then inTown = RS.Travel.NearestInn(RS.Solve.World(ti.map, ti.x, ti.y), 500) ~= nil end
+      if ti and not inTown and not maps[ti.map] and me and RS.Travel then
         local w = RS.Solve.World(ti.map, ti.x, ti.y)
         if w and w[1] == me[1] then
           local ctx = { L = L, fps = fps, hearth = hearth, t = math.huge }
@@ -393,6 +396,70 @@ function Path.Route()
         -- getting there
         local acts = {}
         local hereNow = shown == 1 and C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player") == c.eu[1]
+        -- A town on the way (or a short detour): stop for everything you can do there - finished
+        -- quests to hand in, your class trainer - before heading on.
+        if not hereNow and RS.Travel and RS.Solve and (prevZone == nil or prevZone ~= c.z) then
+          local from = (shown == 1 and me) or prevEnd
+          local dest = RS.Solve.World(c.eu[1], c.eu[2], c.eu[3])
+          local W0 = _G.RouteScoutWorld
+          if from and dest and W0 and W0.inns then
+            local base = RS.Travel.Time(from, dest, { L = seg.L0, fps = fps })
+            local cls = UnitClass and select(2, UnitClass("player"))
+            local tl = RS.TrainedLevel and RS.TrainedLevel()
+            local lvl = UnitLevel("player") or seg.L0
+            local best
+            for _, inn in ipairs(W0.inns) do
+              local tw = RS.Solve.World(inn.ui, inn.x, inn.y)
+              if tw and (tw[1] == from[1] or tw[1] == dest[1]) then
+                local list, xp = {}, 0
+                local function near(map, x, y)
+                  local w = RS.Solve.World(map, x, y)
+                  return w and w[1] == tw[1] and math.sqrt((w[2] - tw[2]) ^ 2 + (w[3] - tw[3]) ^ 2) <= 500
+                end
+                for q in pairs(ready) do
+                  local ti = turnins[q]
+                  if ti and near(ti.map, ti.x, ti.y) then
+                    local v = value(q, lvl)
+                    xp = xp + (v == math.huge and 2000 or v)
+                    list[#list + 1] = { k = "turnin", q = q, quest = ti.quest, map = ti.map, x = ti.x, y = ti.y,
+                      text = string.format("Turn in '%s'%s (already done)", ti.quest or "?", ti.npc ~= "" and (" to " .. ti.npc) or "") }
+                  end
+                end
+                local train
+                if tl and lvl - tl >= 2 and cls and W0.trainers and W0.trainers[cls] and not trainPlanned then
+                  for _, tr in ipairs(W0.trainers[cls]) do
+                    if near(tr.ui, tr.x, tr.y) then train = tr break end
+                  end
+                end
+                if #list > 0 or train then
+                  local detour = RS.Travel.Time(from, tw, { L = seg.L0, fps = fps }) + RS.Travel.Time(tw, dest, { L = seg.L0, fps = fps }) - base
+                  detour = math.max(0, detour) + 30 * (#list + (train and 1 or 0))
+                  local worth = (detour <= 180) or (rate > 0 and xp / math.max(detour, 1) * 3600 >= rate)
+                    or (train and (lvl - tl >= 4) and detour <= 600) or (train and lvl - tl >= 6)
+                  if worth and (not best or detour < best.detour) then
+                    best = { inn = inn, list = list, train = train, detour = detour }
+                  end
+                end
+              end
+            end
+            if best then
+              local zn = (C_Map and C_Map.GetMapInfo and (C_Map.GetMapInfo(best.inn.ui) or {}).name) or "town"
+              if best.train then
+                best.list[#best.list + 1] = { k = "train", q = 0, quest = "", trainedFor = lvl, map = best.train.ui, x = best.train.x, y = best.train.y,
+                  text = string.format("Train with %s (you last trained at level %d)", best.train.name, tl) }
+                trainPlanned = true
+              end
+              for _, a in ipairs(best.list) do if a.q and a.q > 0 then ready[a.q] = nil end end
+              local town = RS.Solve.Section({}, {}, { extra = best.list, log = {}, L = seg.L0, start = from, finish = dest, pre = function() return nil end,
+                travel = function(a, b, h) return RS.Travel.Time(a, b, { L = seg.L0, fps = fps, hearth = h, t = h and math.huge or 0 }) end,
+                done = function() return false end })
+              steps[#steps + 1] = { map = best.inn.ui, zone = zn, x = best.inn.x, y = best.inn.y, t = t, level = seg.L0, segment = seg.id, actions = {
+                { k = "note", q = 0, quest = "", text = string.format("On the way to %s: stop in %s (~%d min) - %s", c.label or c.name, zn, math.floor(best.detour / 60 + .5),
+                  table.concat((function() local o = {} if best.train then o[#o + 1] = "train" end if #best.list > (best.train and 1 or 0) then o[#o + 1] = "hand in finished quests" end return o end)(), " and ")) } } }
+              for _, st in ipairs(town or {}) do st.zone = zn; st.t = t; st.level = seg.L0; st.segment = seg.id; steps[#steps + 1] = st end
+            end
+          end
+        end
         -- hearthing there beats flying/walking? (only when it's off cooldown by the time you leave)
         local viaHearth = false
         if not hereNow and hearth and hearth.w and RS.Travel and t >= (hearth.readyAt or 0) then
@@ -488,6 +555,47 @@ function Path.Route()
             acts[#acts + 1] = { k = "note", q = 0, quest = "", text = string.format("Not in the plan: '%s' (not worth it at your level). Abandon it if you need the space.", RS.Planner.QuestName(q) or ("quest " .. q)) }
           end
         end
+        -- where you go after this zone part (so its route ends that way)
+        local nextEntry
+        do
+          local si
+          for k2, sg2 in ipairs(d.segs) do if sg2 == seg then si = k2 end end
+          local nseg = si and d.segs[si + 1]
+          local nc = nseg and nseg.id ~= "grind" and P.Chunk(nseg.id)
+          if nc and nc.z ~= c.z and RS.Solve then nextEntry = RS.Solve.World(nc.eu[1], nc.eu[2], nc.eu[3]) end
+        end
+        -- Flight paths: picked up only if a later trip on this path would fly from or to it and that
+        -- saves more than stopping for it; then it's a stop in the route, where you pass it anyway.
+        local fpSteps = {}
+        for _, f in ipairs(P.FlightPathsInZone(c.z)) do
+          if not fps[f] then
+            local fp = P.FlightMaster(f)
+            local dist = fp and nearestStop(fp.ui, fp.x, fp.y, pts)
+            if dist then
+              local detour = math.max(20, 2 * math.max(0, dist - 200) * 1.2 / speed + 20)
+              local saved, pk, LL = 0, seg.id, seg.L1
+              local with = {}
+              for k2 in pairs(fps) do with[k2] = true end
+              with[f] = true
+              for _, later in ipairs(d.segs) do
+                local lc = later ~= seg and later.id ~= "grind" and P.Chunk(later.id)
+                if lc and later.L0 >= seg.L1 then
+                  local _, t0 = P.TravelHow(pk, LL, fps, lc)
+                  local _, t1 = P.TravelHow(pk, LL, with, lc)
+                  if t0 and t1 then saved = saved + math.max(0, t0 - t1) end
+                  pk, LL = later.id, later.L1
+                end
+              end
+              if saved > detour then fps[f] = true; fpSteps[#fpSteps + 1] = f end
+            end
+          end
+        end
+        for _, f in ipairs(fpSteps) do
+          local fp = P.FlightMaster(f)
+          if fp then
+            here[#here + 1] = { k = "fp", q = 0, quest = "", node = f, text = string.format("Get the %s flight path (talk to the flight master)", fp.name), map = fp.ui, x = fp.x, y = fp.y }
+          end
+        end
         -- the section itself: ordered live for where you are and what you've done/are carrying
         local start
         if shown == 1 and hereNow and C_Map and C_Map.GetPlayerMapPosition then
@@ -517,7 +625,7 @@ function Path.Route()
               log = log, L = seg.L0, start = start, extra = here, pre = P.Prereqs,
               keep = keep, force = keep and lk.force, hold = keep and lk.sw and now - lk.sw < 60,
               here = shown == 1 and hereNow and start or nil,
-              travel = RS.Travel and travelFn or nil, hearth = h, quick = shown > 2,
+              travel = RS.Travel and travelFn or nil, hearth = h, quick = shown > 2, finish = nextEntry,
               done = function(q) return doneQ and doneQ(q) end })
           end
           local hs
@@ -540,7 +648,8 @@ function Path.Route()
                 solved, info, hs = s2, i2, altH
                 table.insert(solved, 1, { map = inn.ui, x = inn.x, y = inn.y, dt = 0, actions = { { k = "sethearth", q = 0, quest = "", inn = inn.name,
                   map = inn.ui, x = inn.x, y = inn.y, text = string.format("Set your hearth with %s: you'll hearth back here (saves ~%d min)", inn.name, math.floor((cost - c2 - walkIn) / 60 + .5)) } } })
-                if hearth then hearth.inn, hearth.w = altH.inn, altH.w end
+                if hearth then hearth.inn, hearth.w = altH.inn, altH.w
+                else hearth = { inn = altH.inn, w = altH.w, cd = altH.cd, readyAt = altH.readyAt } end
               end
             end
           end
@@ -584,44 +693,9 @@ function Path.Route()
             end
           end
         end
-        -- Flight paths: the ones you pass here are picked up; another one in this zone only if a
-        -- later trip on this path would fly from or to it and that saves more than the detour.
-        local fpSteps = {}
-        for _, f in ipairs(c.fpn or {}) do
-          if not fps[f] then fps[f] = true; fpSteps[#fpSteps + 1] = f end
-        end
-        for _, f in ipairs(P.FlightPathsInZone(c.z)) do
-          if not fps[f] then
-            local fp = P.FlightMaster(f)
-            local dist = fp and nearestStop(fp.ui, fp.x, fp.y, pts)
-            if dist then
-              local detour = 2 * dist * 1.2 / speed + 20
-              local saved, pk, LL = 0, seg.id, seg.L1
-              local with = {}
-              for k2 in pairs(fps) do with[k2] = true end
-              with[f] = true
-              for _, later in ipairs(d.segs) do
-                local lc = later ~= seg and later.id ~= "grind" and P.Chunk(later.id)
-                if lc and later.L0 >= seg.L1 then
-                  local _, t0 = P.TravelHow(pk, LL, fps, lc)
-                  local _, t1 = P.TravelHow(pk, LL, with, lc)
-                  if t0 and t1 then saved = saved + math.max(0, t0 - t1) end
-                  pk, LL = later.id, later.L1
-                end
-              end
-              if saved > detour then fps[f] = true; fpSteps[#fpSteps + 1] = f end
-            end
-          end
-        end
-        for n, f in ipairs(fpSteps) do
-          local fp = P.FlightMaster(f)
-          if fp then
-            table.insert(steps, arriveIdx + n, { map = fp.ui, zone = c.label or c.name, x = fp.x, y = fp.y, t = t, level = seg.L0, segment = seg.id, actions = {
-              { k = "fp", q = 0, quest = "", node = f, text = string.format("Get the %s flight path (talk to the flight master)", fp.name), map = fp.ui, x = fp.x, y = fp.y } } })
-          end
-        end
         t = t + (seg.min or 0) * 60
         prevEnd = RS.Solve and c.xu and RS.Solve.World(c.xu[1], c.xu[2], c.xu[3])
+        prevZone = c.z
         posKey = seg.id
         L = seg.L1
       end
@@ -637,7 +711,7 @@ function Path.Route()
     local W = _G.RouteScoutWorld
     local cls = UnitClass and select(2, UnitClass("player"))
     local list = W and W.trainers and cls and W.trainers[cls]
-    if tl and lvl - tl >= 2 and list and RS.Solve then
+    if tl and lvl - tl >= 2 and list and RS.Solve and not trainPlanned then
       local gap = lvl - tl
       local tw = {}
       for _, tr in ipairs(list) do tw[#tw + 1] = { tr = tr, w = RS.Solve.World(tr.ui, tr.x, tr.y) } end

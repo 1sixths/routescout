@@ -257,42 +257,40 @@ function M.DrawSide()
   local total = RS.Path.Total()
   local credit = total and RS.Path.RestedCredit and RS.Path.RestedCredit() or 0
   side.total:SetText(total and fmt("%.0f h", (total - credit) / 3600) or "...")
-  side.sub:SetText(RS.Path.Busy() and "|cffffd100Planning...|r" or (credit >= 60 and fmt("Estimated time to level 60 (rested XP saves ~%d min)", credit / 60 + .5) or "Estimated time to level 60"))
+  side.sub:SetText(RS.Path.Busy() and "|cffffd100Planning...|r" or (credit >= 60 and fmt("Rough time to level 60 (rested XP saves ~%d min)", credit / 60 + .5) or "Rough time to level 60"))
   for _, row in pairs(tree) do for _, b in pairs(row) do b:Hide() end end
   for _, l in ipairs(treeLabels) do l:Hide() end
+  -- "What next?": what fits you now, best first (look-ahead included). Click one to go there.
   local rows = RS.Path.tree or {}
-  local segs = RS.Path.Segments()
-  local w = (SIDE_W - 28) / 3
   local y = -118
-  for r, row in ipairs(rows) do
-    local lbl = treeLabels[r]
-    if not lbl then lbl = side:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); treeLabels[r] = lbl end
-    lbl:ClearAllPoints(); lbl:SetPoint("TOPLEFT", side, "TOPLEFT", 10, y)
-    lbl:SetText(r == 1 and "Current step:" or (r == 2 and "Next steps:" or "")); lbl:Show()
-    if r <= 2 then y = y - 14 end
-    local sg = segs[r] or row.seg
-    local items = { { sel = true, id = row.seg.id, name = row.seg.name, seg = row.seg, pick = sg and sg.pick } }
-    for _, a in ipairs(row.alts) do items[#items + 1] = { id = a.id, name = a.name, seg = a.seg, d = a.d, L1 = a.L1 } end
-    for k, it in ipairs(items) do
-      local b = treeButton(r, k)
-      b:ClearAllPoints(); b:SetPoint("TOPLEFT", side, "TOPLEFT", 10 + (k - 1) * (w + 4), y)
-      b:SetSize(w, 38)
-      b.row, b.item = r, it
-      local c = it.id ~= "grind" and RS.Planner.Chunk(it.id)
-      local head = it.id == "grind" and "Grind" or it.name
-      if it.sel then
-        local col = it.pick and BLUE or LIME
-        b.bg:SetColorTexture(col[1], col[2], col[3], 1)
-        b.text:SetTextColor(.05, .05, .05)
-        b.text:SetText(head .. "\n" .. (it.pick and "|cff1a3d66your pick|r" or "|cff2d4d00recommended|r"))
-      else
-        b.bg:SetColorTexture(GREY[1], GREY[2], GREY[3], 1)
-        b.text:SetTextColor(.1, .1, .1)
-        b.text:SetText(head .. "\n" .. (it.d < 10 and "about the same" or fmt("+%d min", it.d)))
-      end
-      b:Show()
-    end
-    y = y - 44
+  local picks = RS.Path.Picks()
+  local lbl = treeLabels[1]
+  if not lbl then lbl = side:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); treeLabels[1] = lbl end
+  lbl:ClearAllPoints(); lbl:SetPoint("TOPLEFT", side, "TOPLEFT", 10, y)
+  lbl:SetText(#picks > 0 and "What next? (after your picks)" or "What next?"); lbl:Show()
+  y = y - 16
+  local fw = SIDE_W - 24
+  for k, row in ipairs(rows) do
+    if k > 7 then break end
+    local o = row.o
+    local b = treeButton(1, k)
+    b:ClearAllPoints(); b:SetPoint("TOPLEFT", side, "TOPLEFT", 10, y)
+    b:SetSize(fw, 34)
+    b.row, b.item = 1, { id = o.c.id, name = o.c.label or o.c.name, seg = row.seg, sel = (k == 1), rowData = row }
+    local mins = math.floor((o.secs + o.tr) / 60 + .5)
+    local rate = (o.xp / math.max(o.secs + o.tr, 1)) * 3600
+    local tag = (k == 1) and "|cff2d4d00recommended|r" or (row.usual and "|cff1a3d66usual next|r" or "")
+    if k == 1 then b.bg:SetColorTexture(LIME[1], LIME[2], LIME[3], 1) else b.bg:SetColorTexture(GREY[1], GREY[2], GREY[3], 1) end
+    b.text:SetTextColor(.05, .05, .05)
+    b.text:SetText(fmt("%s  %s\n~%d min  -  %.1fk XP/h  -  to level %d", o.c.label or o.c.name, tag, mins, rate / 1000, row.L1 or 0))
+    b:Show()
+    y = y - 38
+  end
+  if #picks > 0 then
+    local lb = treeLabels[2]
+    if not lb then lb = side:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); treeLabels[2] = lb end
+    lb:ClearAllPoints(); lb:SetPoint("TOPLEFT", side, "TOPLEFT", 10, y - 2)
+    lb:SetText("|cff99ccffYour picks come first (Clear picks to undo).|r"); lb:Show()
   end
   local tot = M.comfortTotals
   for _, k in ipairs(RS.Planner.ORDER) do
@@ -336,7 +334,7 @@ function M.Tip(b)
   if row then
     GameTooltip:AddLine(fmt("If you go here next: level %d -> %d", UnitLevel("player"), row.L1), 1, 1, 1)
     GameTooltip:AddLine(fmt("%d quests, ~%d min", row.seg.n, math.floor(row.seg.min + .5)), .8, .8, .8)
-    GameTooltip:AddLine(row.best and "Suggested next" or (row.d < 10 and "About the same as the suggestion" or fmt("+%d min to the whole trip", row.d)), .4, .9, .5)
+    GameTooltip:AddLine(row.best and "Recommended next" or (row.usual and "On the usual path from here" or fmt("%.1fk XP/h here (with what it leads to)", (row.score or 0) * 3.6)), .4, .9, .5)
     stretchLines(row.seg)
   elseif mine then
     GameTooltip:AddLine(fmt("%s (step %d): level %d -> %d, %d quests, ~%d min", mine.sg.pick and "Your pick" or "On the suggested path", mine.k,
@@ -363,6 +361,7 @@ local function replan()
   M.Draw()
   RS.Path.Recalc(function()
     M.comfortTotals = nil; M.Draw()
+    if frame and frame:IsShown() then M.ComputeComfort() end     -- keep the "+Nh" on the comfort buttons
     -- a click made while planning is handled now, against the new plan
     local id = M.pendingClick; M.pendingClick = nil
     if id then M.Click(id) end
@@ -382,28 +381,27 @@ end
 function M.TreeClick(b)
   if RS.Path.Busy() then return end
   local it = b.item
-  if it.sel then
-    if it.pick then RS.Path.RevertAt(b.row); return replan() end    -- undo your choice here: back to the recommendation
-    return
-  end
-  RS.Path.ChooseAt(b.row, it.id)
+  if it.sel then return end
+  RS.Path.ChooseAt(#RS.Path.Picks() + 1, it.id)
   replan()
 end
 
 function M.TreeTip(b)
   local it = b.item
+  local row = it.rowData
   GameTooltip:SetOwner(b, "ANCHOR_LEFT")
-  local c = it.id ~= "grind" and RS.Planner.Chunk(it.id)
-  GameTooltip:AddLine(c and (c.label or c.name) or "Grind")
+  local c = RS.Planner.Chunk(it.id)
+  GameTooltip:AddLine(c and (c.label or c.name) or it.name)
   if c then GameTooltip:AddLine(fmt("Quests here are for about levels %d-%d", c.lo, c.hi), .7, .7, .7) end
-  local sg = it.seg
-  if sg then
-    GameTooltip:AddLine(fmt("Level %d -> %d, %d quests, ~%d min", sg.L0, sg.L1, sg.n or 0, math.floor((sg.min or 0) + .5)), 1, 1, 1)
-    stretchLines(sg)
+  if row then
+    local o = row.o
+    GameTooltip:AddLine(fmt("%d quests, ~%d min here + ~%d min getting there", #o.qs, math.floor(o.secs / 60 + .5), math.floor(o.tr / 60 + .5)), 1, 1, 1)
+    GameTooltip:AddLine(fmt("Level %d -> %d", UnitLevel("player"), row.L1 or 0), 1, 1, 1)
+    if c and c.dungeon then GameTooltip:AddLine("Dungeon: ~90 min incl. finding a group, plus getting and handing in its quests.", .8, .8, .8, true) end
+    if row.usual then GameTooltip:AddLine("On the usual path from here (planned ahead with the full planner).", .6, .8, 1, true) end
+    stretchLines(row.seg or {})
   end
-  if it.sel and it.pick then GameTooltip:AddLine("Click to undo this choice (back to the recommendation from here).", .6, .8, 1, true)
-  elseif it.sel then GameTooltip:AddLine("Recommended. Pick another option on this row to change it.", .6, .8, 1, true)
-  else GameTooltip:AddLine((it.d < 10 and "About the same as the recommendation." or fmt("Choosing this adds about %d min to the whole trip.", it.d)) .. " Everything below this row is planned again.", .6, .8, 1, true) end
+  GameTooltip:AddLine(it.sel and "The best choice right now (counting what it leads to next)." or "Click to go here next instead.", .6, .8, 1, true)
   GameTooltip:Show()
 end
 

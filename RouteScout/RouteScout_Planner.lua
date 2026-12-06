@@ -506,11 +506,29 @@ local function complete(s, beam, branch)
 end
 
 -- Follow a path exactly from state s (sections that offer nothing now are skipped).
+-- The rest of the way from x: the search, and also "carry on in the zone you're in" (the search
+-- alone can wander off and miss that), whichever is quicker.
+local function planRest(x, beam, branch)
+  local a = complete(x, beam, branch)
+  if x.L >= 60 then return a end
+  for _, o in ipairs(options(x, 12)) do
+    if o.c.z == x.zone then
+      local b = complete(step(x, o), beam, branch)
+      if b.t < a.t then a = b end
+      break
+    end
+  end
+  return a
+end
+
 local function follow(s, segs)
   local x = s
   for _, p in ipairs(segs) do
     if x.L >= 60 then break end
-    if p.id == "grind" then x = grind(x)
+    if p.id == "grind" then
+      -- a grind in the old path was a short top-up (or "nothing else to do"); replayed after a
+      -- change it could mean grinding a whole level, so only when there's still nothing to quest
+      if #options(x, 1) == 0 then x = grind(x) end
     else
       local c = CHBYID[p.id]
       local o = c and makeOpt(x, c)
@@ -525,6 +543,8 @@ end
 -- Public API
 ---------------------------------------------------------------------------
 function P.Ready() return W ~= nil end
+P._dbg = function() return offer, makeOpt, step, complete, follow, options end
+P._grind = function(x) return grind(x) end
 
 -- Both factions' data ship in the addon: keep the one for this character, drop the other.
 local function pickFaction()
@@ -541,6 +561,8 @@ function P.Init()
   pickFaction()
   W = _G.RouteScoutWorld
   if not W then return false end
+  local fac = UnitFactionGroup and UnitFactionGroup("player")
+  if _G.RouteScoutNext then W.next = _G.RouteScoutNext[fac == "Alliance" and "Alliance" or "Horde"] end
   PRM = W.p
   XPN = W.xpn
   CH, CHBYID, TI, FPI, FPZ = {}, {}, {}, {}, {}
@@ -708,11 +730,7 @@ local function planOnce(s, picks, prev)
   if not (best.path[#x.path + 1] and best.path[#x.path + 1].z == x.zone) then
     for _, o in ipairs(options(x, 10)) do
       if o.c.z == x.zone then
-        local alt = follow(step(x, o), {})
-        local rest = {}
-        for k = #x.path + 1, #best.path do if best.path[k].id ~= o.c.id then rest[#rest + 1] = best.path[k] end end
-        local alt2 = follow(step(x, o), rest)
-        if alt2.t < alt.t then alt = alt2 end
+        local alt = complete(step(x, o), 8, 6)
         -- in the middle of this zone's quests: leave only for a clear gain (1.5% of the plan)
         local tie = TIE
         for _, q in ipairs(o.qs) do if x.inLog and x.inLog[q] then tie = math.max(TIE, best.t * 0.015 / 60) break end end
@@ -732,16 +750,21 @@ local function planOnce(s, picks, prev)
   end
   local rest = {}
   for i = #x.path + 1, #best.path do rest[#rest + 1] = best.path[i] end
+  -- compare like with like: the suggestion with the rest planned the same way as each alternative
+  local base = best.t
+  for _, o in ipairs(list) do
+    if o.c.id == nextId then base = planRest(step(x, o), 6, 5).t break end
+  end
   for _, o in ipairs(list) do
     local alt
     if o.c.id == nextId then alt = best
     else
       local segs = {}
       for _, p in ipairs(rest) do if p.id ~= o.c.id then segs[#segs + 1] = p end end
-      alt = follow(step(x, o), segs)
+      alt = planRest(step(x, o), 6, 5)
     end
     local nx = step(x, o)
-    rows[#rows + 1] = { o = o, d = math.max(0, math.floor((alt.t - best.t) / 60 + 0.5)), best = (o.c.id == nextId),
+    rows[#rows + 1] = { o = o, d = (o.c.id == nextId) and 0 or math.max(0, math.floor((alt.t - base) / 60 + 0.5)), best = (o.c.id == nextId),
                         L1 = nx.L, seg = nx.path[#nx.path] }
     maybeYield()
   end
@@ -754,15 +777,101 @@ end
 -- Dungeons are judged as alternatives (the choice list shows each one's +/- minutes against the
 -- plan): the plan itself is built without them unless you picked one. Building it with them
 -- costs a lot of time and, in testing, never came out ahead.
-function P.Plan(s, picks, prev)
-  for _, id in ipairs(picks or {}) do if tostring(id):sub(1, 3) == "dg:" then return planOnce(s, picks, prev) end end
-  if DUNG ~= "suggest" then return planOnce(s, picks, prev) end
-  -- (no pcall here: the planner pauses between frames, and the game can't pause inside a pcall)
-  DUNG = "never"
-  local res = planOnce(s, picks, prev)
-  DUNG = "suggest"
-  return res
+-- The usual next choices from where you are (worked out ahead of time with the full planner,
+-- from the end of each zone part at the levels you'd usually finish it): a small table.
+local function usualNext(x)
+  local tbl = W.next and x.pos and W.next[x.pos]
+  if not tbl then return {} end
+  local best, bd
+  for _, e in ipairs(tbl) do
+    local dd = math.abs((e[1] or 0) - x.L)
+    if not bd or dd < bd then best, bd = e, dd end
+  end
+  local set = {}
+  if best and bd <= 3 then for i = 2, #best do set[best[i]] = i - 1 end end
+  return set
 end
+
+-- Score an option fairly: do it, then keep taking the best-rate choice until about 6 hours have
+-- passed, and compare XP per hour over that stretch. (Comparing "this + one more" favours big
+-- zone parts; a fixed stretch of time doesn't.)
+local CUM
+local function cumXP(L, X)
+  if not CUM then
+    CUM = { [1] = 0 }
+    for l = 2, 61 do CUM[l] = CUM[l - 1] + (XPN[l - 1] or 0) end
+  end
+  return (CUM[L] or 0) + (X or 0)
+end
+local HORIZON = 6 * 3600
+local function lookScore(x, o)
+  local n = step(x, o)
+  local cur = n
+  for _ = 1, 8 do
+    if cur.L >= 60 or cur.t - x.t >= HORIZON then break end
+    local f = options(cur, 1)[1]
+    if f then cur = step(cur, f) else cur = grind(cur) end
+  end
+  local gained = cumXP(cur.L, cur.X) - cumXP(x.L, x.X)
+  return gained / math.max(cur.t + cur.pen - x.t - x.pen, 1), n
+end
+
+-- "What next?": every zone part (and dungeon) that fits you now, scored with look-ahead and tagged
+-- with the usual next choices. Live, from your real state.
+local function whatNext(x, limit)
+  local opts = options(x, limit or 10)
+  local usual = usualNext(x)
+  local rows = {}
+  for _, o in ipairs(opts) do
+    local sc, n = lookScore(x, o)
+    if usual[o.c.id] then sc = sc * 1.05 end          -- tie-break toward the planned-ahead path
+    -- the zone you're in, with quests of it in your log: finish it unless something's clearly better
+    if o.c.z == x.zone then
+      for _, q in ipairs(o.qs) do if x.inLog and x.inLog[q] then sc = sc * 1.25 break end end
+    end
+    -- a zone's later part before its earlier part (its pick-ups, its town) only when clearly better
+    for _, o2 in ipairs(opts) do
+      if o2 ~= o and o2.c.z == o.c.z and not o2.c.dungeon and o2.c.lo < o.c.lo then sc = sc * 0.9 break end
+    end
+    rows[#rows + 1] = { o = o, score = sc, usual = usual[o.c.id], L1 = n.L, seg = n.path[#n.path], n = n }
+    maybeYield()
+  end
+  table.sort(rows, function(a, b) return a.score > b.score end)
+  return rows
+end
+
+-- The plan: your picks, then the best "What next?" choice a few times (with look-ahead), then a
+-- quick rough finish to 60 for the hours estimate.
+function P.Plan(s, picks, prev)
+  budgetStart = debugprofilestop and debugprofilestop()
+  local x = s
+  for _, id in ipairs(picks or {}) do
+    local c = CHBYID[id]
+    local o = c and makeOpt(x, c)
+    if o then x = step(x, o) end
+  end
+  local from = #x.path
+  local root = x
+  local rows = whatNext(x, 10)
+  for i, r in ipairs(rows) do r.best = (i == 1); r.d = 0 end
+  local cur = x
+  for k = 1, 6 do
+    if cur.L >= 60 then break end
+    local rr = (k == 1) and rows or whatNext(cur, 6)
+    if #rr == 0 then cur = grind(cur)
+    else
+      cur = rr[1].n
+      -- a short top-up grind is fine when it's all that's left before the next quests open up
+    end
+    maybeYield()
+  end
+  -- the rest: the search (only for the hours estimate and the map's path)
+  if cur.L < 60 then cur = complete(cur, 6, 5) end
+  return { best = cur, from = from, rows = rows, start = x, root = s }
+end
+
+-- (kept for the old map rows: now just the "What next?" list as one row of choices)
+function P.WhatNext(res) return res and res.rows or {} end
 
 function P.Tree(res, n, alts)
   budgetStart = debugprofilestop and debugprofilestop()
@@ -772,6 +881,13 @@ function P.Tree(res, n, alts)
   for i = 1, math.min(n, #best.path) do
     local seg = best.path[i]
     local row = { i = i, seg = seg, alts = {} }
+    -- baseline: the suggested step, with the rest planned the same way the alternatives are
+    local base = best.t
+    if seg.id ~= "grind" then
+      local c0 = CHBYID[seg.id]
+      local o0 = c0 and makeOpt(x, c0)
+      if o0 then base = planRest(step(x, o0), 6, 5).t end
+    end
     local rest = {}
     for k = i + 1, #best.path do rest[#rest + 1] = best.path[k] end
     if seg.id ~= "grind" then
@@ -781,9 +897,10 @@ function P.Tree(res, n, alts)
           local segs = {}
           for _, p in ipairs(rest) do if p.id ~= o.c.id then segs[#segs + 1] = p end end
           local nx = step(x, o)
-          local alt = follow(nx, segs)
+          -- the rest re-planned after the swap (the old order can be a poor fit after a change)
+          local alt = planRest(nx, 6, 5)
           row.alts[#row.alts + 1] = { id = o.c.id, name = o.c.label or o.c.name, c = o.c, L1 = nx.L, seg = nx.path[#nx.path],
-                                      d = math.max(0, math.floor((alt.t - best.t) / 60 + 0.5)) }
+                                      d = math.max(0, math.floor((alt.t - base) / 60 + 0.5)) }
           maybeYield()
         end
       end
@@ -834,7 +951,7 @@ function P.TravelHow(posKey, L, fps, c)
   local T = W.travel
   local ci = TI[c.id]
   local row = T["g" .. sp][posKey]
-  if not row then return nil end
+  if not row or not ci or not row[ci] then return nil end      -- (dungeons: not in the ground table)
   local best, how = row[ci], nil
   local F = flights(fps)
   local to, fr = T["to" .. sp][posKey], T["from" .. sp]
