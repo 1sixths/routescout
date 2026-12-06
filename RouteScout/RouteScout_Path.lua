@@ -155,6 +155,16 @@ end
 function Path.Picks() return db().picks end
 function Path.Segments() return db().segs or {} end
 function Path.Total() return db().total end
+-- Rested XP adds the same bonus whatever you kill, so it never changes the plan, only shortens it:
+-- the pool is used up as kills give double XP, i.e. about half the pool comes back as extra XP.
+function Path.RestedCredit()
+  local t = db().total
+  local pool = (GetXPExhaustion and GetXPExhaustion()) or 0
+  if not t or pool <= 0 or not P or not P.XPToSixty then return 0 end
+  local need = P.XPToSixty(UnitLevel("player"), UnitXP("player"))
+  if not need or need <= 0 then return 0 end
+  return t * math.min(pool / 2, need) / need
+end
 function Path.Busy() return busy end
 
 ---------------------------------------------------------------------------

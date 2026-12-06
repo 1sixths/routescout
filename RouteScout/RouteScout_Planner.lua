@@ -47,7 +47,7 @@ function P.SetPace(p)
   XR, GF, WF = 1, 2.0, 1
   if not p then return end
   if p.xr then XR = math.max(0.5, math.min(2.0, p.xr)) end
-  if p.grind then GF = math.max(1.0, math.min(3.0, p.grind * 1.15))           -- measured grinding (+ breaks)
+  if p.grind then GF = math.max(0.6, math.min(3.0, p.grind * 1.15))           -- measured grinding (+ breaks)
   elseif p.kill then GF = math.max(1.2, math.min(3.0, p.kill * 1.5)) end       -- only quest kills: be careful
   if p.kill then WF = math.max(0.75, math.min(1.3, 0.5 + 0.5 * p.kill)) end
 end

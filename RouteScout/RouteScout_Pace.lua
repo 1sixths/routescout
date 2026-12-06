@@ -4,6 +4,7 @@
 --   grind = the same, only for kills that aren't for a quest in your log
 --   xr    = XP per kill (rested bonus removed) vs the formula 45 + 5 x level
 -- Group kills are ignored (XP is shared and kills are faster).
+-- Rested bonus is taken out, so the numbers are the same whether or not you're rested.
 local RS = _G.RouteScout
 local Pace = {}
 RS.Pace = Pace
@@ -15,7 +16,8 @@ local A = 0.05            -- how fast the averages move (about the last 40 kills
 local function db()
   RouteScoutDB.pace = RouteScoutDB.pace or {}
   local k = UnitName("player") or "?"
-  RouteScoutDB.pace[k] = RouteScoutDB.pace[k] or { n = 0, gn = 0, xn = 0 }
+  local d = RouteScoutDB.pace[k]
+  if not d or d.v ~= 2 then RouteScoutDB.pace[k] = { v = 2, n = 0, gn = 0, xn = 0 } end   -- v2: rested taken out properly
   return RouteScoutDB.pace[k]
 end
 
@@ -45,14 +47,19 @@ end
 
 local lastAny, lastGrind
 
-function Pace.OnXP(msg)
-  if type(msg) ~= "string" then return end
-  local mob, gain = msg:match("^(.-) dies, you gain (%d+) experience")
-  if not mob then return end
-  if inGroup() or msg:find("group bonus", 1, true) then lastAny, lastGrind = nil, nil; return end
+-- Forever's kill message doesn't say how much was rested bonus, so watch the rested pool:
+-- a rested kill uses up as much pool as the XP it gave, and half that XP was bonus.
+local lastExh
+
+local function handle(mob, gain)
   local d = db()
   local L = UnitLevel("player") or 1
-  local x = tonumber(gain) - (tonumber(msg:match("%+(%d+) exp Rested")) or 0)
+  local cur = (GetXPExhaustion and GetXPExhaustion()) or 0
+  local bonus
+  if lastExh then bonus = math.max(0, math.min(gain / 2, (lastExh - cur) / 2))
+  else bonus = cur > 0 and gain / 2 or 0 end
+  lastExh = cur
+  local x = gain - bonus
   local r = x / (45 + 5 * L)
   if r > 0.2 and r < 4 then d.xr = ema(d.xr, r, d.xn); d.xn = d.xn + 1 end
   local now = GetTime()
@@ -68,6 +75,21 @@ function Pace.OnXP(msg)
     lastGrind = now
   end
   d.L = L
+end
+
+function Pace.OnXP(msg)
+  if type(msg) ~= "string" then return end
+  local mob, gain = msg:match("^(.-) dies, you gain (%d+) experience")
+  if not mob then return end
+  if inGroup() or msg:find("group bonus", 1, true) then
+    lastAny, lastGrind = nil, nil
+    lastExh = nil
+    return
+  end
+  gain = tonumber(gain)
+  -- read the rested pool a moment later, once the game has taken this kill off it
+  if C_Timer and C_Timer.After then C_Timer.After(0.5, function() pcall(handle, mob, gain) end)
+  else handle(mob, gain) end
 end
 
 -- What the planner may use (only numbers with enough kills behind them).

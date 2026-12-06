@@ -255,8 +255,9 @@ end
 
 function M.DrawSide()
   local total = RS.Path.Total()
-  side.total:SetText(total and fmt("%.0f h", total / 3600) or "...")
-  side.sub:SetText(RS.Path.Busy() and "|cffffd100Planning...|r" or "Estimated time to level 60")
+  local credit = total and RS.Path.RestedCredit and RS.Path.RestedCredit() or 0
+  side.total:SetText(total and fmt("%.0f h", (total - credit) / 3600) or "...")
+  side.sub:SetText(RS.Path.Busy() and "|cffffd100Planning...|r" or (credit >= 60 and fmt("Estimated time to level 60 (rested XP saves ~%d min)", credit / 60 + .5) or "Estimated time to level 60"))
   for _, row in pairs(tree) do for _, b in pairs(row) do b:Hide() end end
   for _, l in ipairs(treeLabels) do l:Hide() end
   local rows = RS.Path.tree or {}
