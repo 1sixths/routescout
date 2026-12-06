@@ -1,0 +1,557 @@
+-- RouteScout path planner: picks the fastest sequence of zone sections from your character's current
+-- state to level 60. Same rules as the path map prototype. Data comes from RouteScout_World.lua.
+local RS = _G.RouteScout
+local P = {}
+RS.Planner = P
+
+local W                                   -- RouteScoutWorld
+local CH, TI, FPI, FPZ, CHBYID = {}, {}, {}, {}, {}
+local XPN, PRM
+local COMFORTS = {
+  harder = { mob = 3, early = 3, label = "Harder" },
+  medium = { mob = 2, early = 2, label = "Medium" },
+  easier = { mob = 0, early = 0, label = "Easier" },
+}
+P.COMFORTS = COMFORTS
+P.ORDER = { "harder", "medium", "easier" }
+local COMF = "medium"
+local START_ZONES = { [85] = true, [14] = true, [215] = true }
+local HOME = 85
+local TIE = 10                            -- minutes: closer than this is within the search's wobble
+
+-- The planner can run long: it yields here so the game keeps drawing (see P.Run).
+local budgetStart
+local function maybeYield()
+  local co, ismain = coroutine.running()
+  if co and not ismain and debugprofilestop and budgetStart and debugprofilestop() - budgetStart > 12 then
+    coroutine.yield()
+    budgetStart = debugprofilestop()
+  end
+end
+
+---------------------------------------------------------------------------
+-- Small helpers
+---------------------------------------------------------------------------
+local function pace(L) return (L < 40 and 6.8 or 10.7), 20 + math.max(0, L - 14) * 0.43 end
+local function mobxp(L) return 45 + 5 * L end
+local function qxp(base, ql, L)
+  local d = L - ql
+  local m = d <= 5 and 1 or ({ [6] = .8, [7] = .6, [8] = .4, [9] = .2 })[d] or .1
+  return base * m
+end
+local function speedf(L, d) return 1 + 0.15 * math.max(0, d - L) - 0.05 * math.min(5, math.max(0, L - d)) end
+local function grindRate(L) return mobxp(L) / (select(2, pace(L)) * 2.0) end   -- grinding: finding mobs, eating, no quest XP
+
+local function addXP(L, X, g)
+  X = X + g
+  while L < 60 and XPN[L] and X >= XPN[L] do X = X - XPN[L]; L = L + 1 end
+  return L, X
+end
+
+local function remainingXP(s)
+  local r = (XPN[s.L] or 0) - s.X
+  for l = s.L + 1, 59 do r = r + (XPN[l] or 0) end
+  return r
+end
+
+-- A state's finished quests: the character's own (shared base) plus this plan's additions.
+local function isDone(s, q) return s.base[q] or s.added[q] end
+local function copySet(t) local n = {} for k, v in pairs(t) do n[k] = v end return n end
+
+---------------------------------------------------------------------------
+-- Travel (Mapzeroth's network, worked out offline): ground, or ground-fly-ground with the flight
+-- paths you know.
+---------------------------------------------------------------------------
+local flyCache, reachCache, reachN = {}, {}, 0
+local function knownKey(fps)
+  local k = {}
+  for id in pairs(fps) do if FPI[id] then k[#k + 1] = id end end
+  table.sort(k)
+  return table.concat(k, ","), k
+end
+
+local function flights(fps)
+  local key, k = knownKey(fps)
+  if flyCache[key] then return flyCache[key], key end
+  local F = {}
+  for _, i in ipairs(k) do F[i] = {}; for _, j in ipairs(k) do F[i][j] = (i == j) and 0 or math.huge end end
+  for _, l in ipairs(W.travel.legs) do
+    local i, j, s = l[1], l[2], l[3]
+    if F[i] and F[j] and s < F[i][j] then F[i][j] = s end
+  end
+  for _, m in ipairs(k) do for _, i in ipairs(k) do for _, j in ipairs(k) do
+    local v = F[i][m] + F[m][j]
+    if v < F[i][j] then F[i][j] = v end
+  end end end
+  flyCache[key] = F
+  return F, key
+end
+
+local function reach(s, sp)
+  local F, fk = flights(s.fps)
+  local key = s.pos .. "|" .. sp .. "|" .. fk
+  local R = reachCache[key]
+  if R then return R end
+  R = {}
+  local to = W.travel["to" .. sp][s.pos]
+  if to then
+    for j in pairs(F) do
+      local b = math.huge
+      for i, row in pairs(F) do
+        local c = to[FPI[i]] + W.travel.over + row[j]
+        if c < b then b = c end
+      end
+      R[j] = b
+    end
+  end
+  reachN = reachN + 1
+  if reachN > 3000 then reachCache, reachN = {}, 0 end
+  reachCache[key] = R
+  return R
+end
+
+local function travel(s, c)
+  local sp = s.L < 40 and "7" or "10"
+  local T = W.travel
+  local ci = TI[c.id]
+  local row = T["g" .. sp][s.pos]
+  local best = row and row[ci] or 3600
+  local any = false
+  for _ in pairs(s.fps) do any = true break end
+  if any then
+    local R, fr = reach(s, sp), T["from" .. sp]
+    for j, v in pairs(R) do
+      local t = v + fr[FPI[j]][ci]
+      if t < best then best = t end
+    end
+  end
+  return best
+end
+
+---------------------------------------------------------------------------
+-- What doing a section now gives: only quests whose earlier quests are done, that aren't grey,
+-- that you can pick up, and whose mobs suit your comfort setting (a little over = "stretch").
+---------------------------------------------------------------------------
+local function offer(c, s, minQ)
+  local C = COMFORTS[COMF]
+  local La = s.L + 1
+  local secs, qx, qs, ok, stretch = 0, 0, {}, {}, {}
+  for _, e in ipairs(c.q) do
+    local q, ql, req, st, pre, preg, tt, tw, base, mb, hk = e[1], e[2], e[3], e[4], e[5], e[6], e[7], e[8], e[9], e[10], e[11]
+    local held = s.inLog and s.inLog[q]          -- already in your quest log: picked up, earlier quests done
+    -- st == 0: started by a dropped item (or unknown). Only counts once it's in your log.
+    if not isDone(s, q) and (held or (st ~= 0 and ql >= s.L - 5 and req <= La
+       and (st == c.z or s.zones[st]))) then
+      local good = true
+      if held then
+      elseif #pre > 0 then
+        good = false
+        for _, p in ipairs(pre) do if isDone(s, p) or ok[p] then good = true break end end
+      end
+      if good and not held and #preg > 0 then
+        for _, p in ipairs(preg) do if not (isDone(s, p) or ok[p]) then good = false break end end
+      end
+      if good and not held and ql > La + C.early + 2 then good = false end
+      local d = (mb > 0 and mb) or (mb == 0 and s.L) or ql
+      local str = false
+      if good and d > La + C.mob then
+        local room = mb >= 0 and 2 or 1
+        if d <= La + C.mob + room and hk <= 5 then str = true else good = false end
+      end
+      if good then
+        ok[q] = true; qs[#qs + 1] = q
+        secs = secs + tt + tw * speedf(s.L, d)
+        qx = qx + qxp(base, ql, s.L)
+        if str then stretch[#stretch + 1] = { q, math.floor(d + 0.5) } end
+      end
+    end
+  end
+  if #qs < (minQ or PRM.MIN_Q) or secs <= 0 then return nil end
+  -- Quests started by an item these mobs drop: count the expected value (chance it drops while
+  -- you're here x the quest's XP), and the expected time to do it.
+  for _, w in ipairs(c.watch or {}) do
+    if not isDone(s, w.q) and not (s.inLog and s.inLog[w.q]) and w.req <= La and w.ql >= s.L - 5 then
+      qx = qx + w.p * (qxp(w.base, w.ql, s.L) + (w.fxp or 0) * 0.5)
+      secs = secs + w.p * (w.t or 300)
+    end
+  end
+  return secs, math.floor(qx + c.kr * secs * mobxp(s.L) / c.mob + 0.5), qs, stretch
+end
+
+local function makeOpt(s, c)
+  if c.hi < s.L - 5 or c.lo > s.L + 3 then return nil end
+  if c.lo <= 2 and START_ZONES[c.z] and c.z ~= HOME then return nil end
+  local secs, xp, qs, stretch = offer(c, s, s.zone == c.z and 2 or PRM.MIN_Q)
+  if not secs then return nil end
+  local tr = travel(s, c)
+  local pen = (s.zone == c.z) and 0 or PRM.SWITCH
+  return { rate = xp / (secs + tr + pen), c = c, tr = tr, secs = secs, xp = xp, qs = qs, pen = pen, stretch = stretch }
+end
+
+local function options(s, limit)
+  local out = {}
+  for _, c in ipairs(CH) do
+    local o = makeOpt(s, c)
+    if o then out[#out + 1] = o end
+  end
+  maybeYield()
+  table.sort(out, function(a, b) return a.rate > b.rate end)
+  if limit then for i = #out, limit + 1, -1 do out[i] = nil end end
+  return out
+end
+
+-- One pick of a section = stay until it's done (later quests of the same section that unlock as
+-- you level are done in the same visit).
+local function step(s, o)
+  local secs, xp = o.secs, o.xp
+  local qs, stretch = {}, {}
+  for i, q in ipairs(o.qs) do qs[i] = q end
+  for i, v in ipairs(o.stretch or {}) do stretch[i] = v end
+  local L, X = addXP(s.L, s.X, o.xp)
+  local added = copySet(s.added)
+  for _, q in ipairs(o.qs) do added[q] = true end
+  local probe = { base = s.base, added = added, zones = s.zones, L = L, X = X, inLog = s.inLog }
+  for _ = 1, 6 do
+    if L >= 60 then break end
+    probe.L, probe.X = L, X
+    local ms, mx, mq, mst = offer(o.c, probe, 1)
+    if not ms or mx / ms < grindRate(L) then break end
+    for _, q in ipairs(mq) do added[q] = true; qs[#qs + 1] = q end
+    for _, v in ipairs(mst) do stretch[#stretch + 1] = v end
+    secs, xp = secs + ms, xp + mx
+    L, X = addXP(L, X, mx)
+  end
+  local zones = copySet(s.zones); zones[o.c.z] = true
+  local fps = copySet(s.fps)
+  for _, f in ipairs(o.c.fpn or {}) do fps[f] = true end      -- flight masters you pass while doing the section
+  local path = {}
+  for i, p in ipairs(s.path) do path[i] = p end
+  path[#path + 1] = { id = o.c.id, name = o.c.label or o.c.name, z = o.c.z, L0 = s.L, L1 = L, min = (o.tr + secs) / 60, n = #qs, qs = qs, stretch = stretch }
+  return { t = s.t + o.tr + secs, pen = s.pen + o.pen, L = L, X = X, pos = o.c.id, zone = o.c.z,
+           base = s.base, added = added, zones = zones, fps = fps, path = path, inLog = s.inLog }
+end
+
+local function grind(s)
+  local need = (XPN[s.L] or 0) - s.X
+  local secs = need / grindRate(s.L)
+  local path = {}
+  for i, p in ipairs(s.path) do path[i] = p end
+  path[#path + 1] = { id = "grind", name = "Grind", z = 0, L0 = s.L, L1 = s.L + 1, min = secs / 60, n = 0, qs = {} }
+  return { t = s.t + secs, pen = s.pen, L = s.L + 1, X = 0, pos = s.pos, zone = s.zone,
+           base = s.base, added = s.added, zones = s.zones, fps = s.fps, path = path, inLog = s.inLog }
+end
+
+local function proj(x)
+  if x.L >= 60 then return x.t + x.pen end
+  return x.t + x.pen + remainingXP(x) / (grindRate(x.L) * 2.2)
+end
+
+local function complete(s, beam, branch)
+  local fr = { s }
+  for _ = 1, 400 do
+    local all = true
+    for _, x in ipairs(fr) do if x.L < 60 then all = false break end end
+    if all then
+      table.sort(fr, function(a, b) return a.t + a.pen < b.t + b.pen end)
+      return fr[1]
+    end
+    local nx = {}
+    for _, x in ipairs(fr) do
+      if x.L >= 60 then nx[#nx + 1] = x
+      else
+        local g = grindRate(x.L)
+        local good = {}
+        for _, o in ipairs(options(x, branch)) do if o.xp / (o.secs + o.tr) > g then good[#good + 1] = o end end
+        if #good == 0 then nx[#nx + 1] = grind(x) end
+        for _, o in ipairs(good) do nx[#nx + 1] = step(x, o) end
+      end
+    end
+    for _, x in ipairs(nx) do x._p = proj(x) end
+    table.sort(nx, function(a, b) return a._p < b._p end)
+    fr = {}
+    for i = 1, math.min(beam, #nx) do fr[i] = nx[i] end
+  end
+  return fr[1]
+end
+
+-- Follow a path exactly from state s (sections that offer nothing now are skipped).
+local function follow(s, segs)
+  local x = s
+  for _, p in ipairs(segs) do
+    if x.L >= 60 then break end
+    if p.id == "grind" then x = grind(x)
+    else
+      local c = CHBYID[p.id]
+      local o = c and makeOpt(x, c)
+      if o then x = step(x, o) end
+    end
+  end
+  if x.L < 60 then x = complete(x, 6, 5) end
+  return x
+end
+
+---------------------------------------------------------------------------
+-- Public API
+---------------------------------------------------------------------------
+function P.Ready() return W ~= nil end
+
+function P.Init()
+  W = _G.RouteScoutWorld
+  if not W then return false end
+  PRM = W.p
+  XPN = W.xpn
+  CH, CHBYID, TI, FPI, FPZ = {}, {}, {}, {}, {}
+  for i, id in ipairs(W.travel.ids) do TI[id] = i end
+  for i, f in ipairs(W.travel.fps) do FPI[f.id] = i; FPZ[f.z] = FPZ[f.z] or {}; table.insert(FPZ[f.z], f.id) end
+  for _, c in ipairs(W.chunks) do
+    if TI[c.id] and (c.e[1] == 0 or c.e[1] == 1) then CH[#CH + 1] = c; CHBYID[c.id] = c end
+  end
+  -- Names: a zone with several sections gets "part 1", "part 2"... in level order.
+  local byZone = {}
+  for _, c in ipairs(CH) do byZone[c.z] = byZone[c.z] or {}; table.insert(byZone[c.z], c) end
+  for _, list in pairs(byZone) do
+    table.sort(list, function(a, b) return a.lo < b.lo end)
+    for k, c in ipairs(list) do c.label = #list > 1 and (c.name .. " part " .. k) or c.name end
+  end
+  local settings = RouteScoutDB and RouteScoutDB.settings
+  COMF = settings and settings.comfort or "medium"
+  return true
+end
+
+-- Per-quest facts for the guide: XP base, quest level, which section it's in, and its follow-ups.
+local QINFO, KIDS, PRE
+local function indexQuests()
+  QINFO, KIDS, PRE = {}, {}, {}
+  for _, c in ipairs(CH) do
+    for _, e in ipairs(c.q) do
+      QINFO[e[1]] = { base = e[9], ql = e[2], chunk = c.id }
+      PRE[e[1]] = { e[5], e[6] }
+      for _, p in ipairs(e[5]) do KIDS[p] = KIDS[p] or {}; table.insert(KIDS[p], e[1]) end
+      for _, p in ipairs(e[6]) do KIDS[p] = KIDS[p] or {}; table.insert(KIDS[p], e[1]) end
+    end
+  end
+end
+function P.QuestXP(q, L)
+  if not QINFO then indexQuests() end
+  local i = QINFO[q]
+  return i and qxp(i.base, i.ql, L) or nil
+end
+function P.QuestChunk(q) if not QINFO then indexQuests() end local i = QINFO[q]; return i and i.chunk end
+function P.FollowUps(q) if not KIDS then indexQuests() end return KIDS[q] or {} end
+function P.Prereqs(q) if not PRE then indexQuests() end local p = PRE[q]; if p then return p[1], p[2] end end
+function P.XPToSixty(L, X)
+  local r = (XPN[L] or 0) - (X or 0)
+  for l = L + 1, 59 do r = r + (XPN[l] or 0) end
+  return r
+end
+
+function P.Chunk(id) return CHBYID[id] end
+-- Item-started quests: is q one, and in which sections can its item drop?
+function P.IsItemQuest(q)
+  for _, c in ipairs(CH) do for _, w in ipairs(c.watch or {}) do if w.q == q then return true end end end
+  return false
+end
+function P.Chunks() return CH end
+function P.QuestName(q) return W.names[q] end
+function P.Comfort() return COMF end
+function P.SetComfort(k)
+  if not COMFORTS[k] then return end
+  COMF = k
+  RouteScoutDB.settings = RouteScoutDB.settings or {}
+  RouteScoutDB.settings.comfort = k
+end
+
+local RACE_HOME = { Scourge = 85, Undead = 85, Orc = 14, Troll = 14, Tauren = 215 }
+
+-- The character as a planner state.
+function P.CharacterState(info)
+  info = info or {}
+  local base = {}
+  for _, q in ipairs(info.completed or {}) do base[q] = true end
+  local zones = {}
+  for _, c in ipairs(CH) do
+    for _, e in ipairs(c.q) do
+      if base[e[1]] then zones[c.z] = true; if e[4] ~= 0 then zones[e[4]] = true end end
+    end
+  end
+  if info.zone then zones[info.zone] = true end
+  local fps = {}
+  local anyTaxi = false
+  for id, st in pairs(info.taxi or {}) do anyTaxi = true; if FPI[id] and st ~= 2 then fps[id] = true end end
+  if not anyTaxi then for z in pairs(zones) do for _, f in ipairs(FPZ[z] or {}) do fps[f] = true end end end
+  HOME = RACE_HOME[info.race or ""] or 85
+  -- Where you are: the nearest section end point on your continent.
+  local pos, bd = nil, math.huge
+  if info.world then
+    for _, c in ipairs(CH) do
+      local x = c.x
+      if x[1] == info.world[1] then
+        local d = (x[2] - info.world[2]) ^ 2 + (x[3] - info.world[3]) ^ 2
+        if d < bd then bd, pos = d, c.id end
+      end
+    end
+  end
+  local inLog = {}
+  for _, q in ipairs(info.log or {}) do inLog[q] = true end
+  return { t = 0, pen = 0, L = info.level or 1, X = info.xp or 0, pos = pos or CH[1].id, zone = info.zone or HOME,
+           base = base, added = {}, zones = zones, fps = fps, path = {}, inLog = inLog }
+end
+
+-- Plan from state s. picks: section ids you chose, in order. prev: the last suggestion's segments
+-- (followed exactly when you're still on it, so taking the suggestion never changes the rest).
+-- Returns { best = state, picks = n, rows = { {o, d, stretch}, ... } }.
+function P.Plan(s, picks, prev)
+  budgetStart = debugprofilestop and debugprofilestop()
+  local x = s
+  local done = 0
+  for _, id in ipairs(picks or {}) do
+    local c = CHBYID[id]
+    local o = c and makeOpt(x, c)
+    if o then x = step(x, o); done = done + 1 end
+  end
+  -- Sections of the last suggestion you've since finished offer nothing now: drop them from the front.
+  local keep = {}
+  for _, p in ipairs(prev or {}) do
+    if #keep > 0 then keep[#keep + 1] = p
+    elseif p.id ~= "grind" and CHBYID[p.id] and makeOpt(x, CHBYID[p.id]) then keep[1] = p end
+  end
+  local best
+  if #keep > 0 then
+    best = follow(x, keep)
+    local nx = best.path[#x.path + 1]
+    if not (nx and nx.id == keep[1].id) then best = nil end
+  end
+  local fresh = complete(x, 8, 6)
+  if not best or (best.t - fresh.t) / 60 > TIE then best = fresh end
+  -- Already in a zone that's about as good as the best plan? Stay there.
+  if not (best.path[#x.path + 1] and best.path[#x.path + 1].z == x.zone) then
+    for _, o in ipairs(options(x, 10)) do
+      if o.c.z == x.zone then
+        local alt = follow(step(x, o), {})
+        local rest = {}
+        for k = #x.path + 1, #best.path do if best.path[k].id ~= o.c.id then rest[#rest + 1] = best.path[k] end end
+        local alt2 = follow(step(x, o), rest)
+        if alt2.t < alt.t then alt = alt2 end
+        if (alt.t - best.t) / 60 < TIE then best = alt end
+        break
+      end
+    end
+  end
+  -- Each other next choice: swap it into the suggested path, levels recomputed.
+  local rows = {}
+  local nextId = best.path[#x.path + 1] and best.path[#x.path + 1].id
+  local list = options(x, 8)
+  local seen = {}
+  for _, o in ipairs(list) do seen[o.c.id] = true end
+  if nextId and not seen[nextId] and CHBYID[nextId] then
+    local o = makeOpt(x, CHBYID[nextId]); if o then table.insert(list, 1, o) end
+  end
+  local rest = {}
+  for i = #x.path + 1, #best.path do rest[#rest + 1] = best.path[i] end
+  for _, o in ipairs(list) do
+    local alt
+    if o.c.id == nextId then alt = best
+    else
+      local segs = {}
+      for _, p in ipairs(rest) do if p.id ~= o.c.id then segs[#segs + 1] = p end end
+      alt = follow(step(x, o), segs)
+    end
+    local nx = step(x, o)
+    rows[#rows + 1] = { o = o, d = math.max(0, math.floor((alt.t - best.t) / 60 + 0.5)), best = (o.c.id == nextId),
+                        L1 = nx.L, seg = nx.path[#nx.path] }
+    maybeYield()
+  end
+  table.sort(rows, function(a, b) if a.best ~= b.best then return a.best end return a.d < b.d end)
+  return { best = best, from = #x.path, rows = rows, start = x, root = s }
+end
+
+-- The choice tree: for each of the first n steps of plan res, the chosen section and the best
+-- other choices at that point, each with what it does to the whole trip (minutes).
+function P.Tree(res, n, alts)
+  budgetStart = debugprofilestop and debugprofilestop()
+  local rows = {}
+  local x = res.root
+  local best = res.best
+  for i = 1, math.min(n, #best.path) do
+    local seg = best.path[i]
+    local row = { i = i, seg = seg, alts = {} }
+    local rest = {}
+    for k = i + 1, #best.path do rest[#rest + 1] = best.path[k] end
+    if seg.id ~= "grind" then
+      for _, o in ipairs(options(x, (alts or 2) + 3)) do
+        if #row.alts >= (alts or 2) then break end
+        if o.c.id ~= seg.id then
+          local segs = {}
+          for _, p in ipairs(rest) do if p.id ~= o.c.id then segs[#segs + 1] = p end end
+          local nx = step(x, o)
+          local alt = follow(nx, segs)
+          row.alts[#row.alts + 1] = { id = o.c.id, name = o.c.label or o.c.name, c = o.c, L1 = nx.L, seg = nx.path[#nx.path],
+                                      d = math.max(0, math.floor((alt.t - best.t) / 60 + 0.5)) }
+          maybeYield()
+        end
+      end
+    end
+    rows[#rows + 1] = row
+    -- move along the chosen path
+    if seg.id == "grind" then x = grind(x)
+    else
+      local c = CHBYID[seg.id]
+      local o = c and makeOpt(x, c)
+      if not o then break end
+      x = step(x, o)
+    end
+  end
+  return rows
+end
+
+-- What each comfort setting costs from state s (hours vs the current one).
+function P.ComfortTotals(s)
+  local keep, out = COMF, {}
+  for _, k in ipairs(P.ORDER) do COMF = k; out[k] = complete(s, 6, 5).t end
+  COMF = keep
+  return out
+end
+
+-- Run fn in a coroutine across frames; cb(result) when finished.
+function P.Run(fn, cb)
+  local co = coroutine.create(fn)
+  local function tick()
+    budgetStart = debugprofilestop and debugprofilestop()
+    local ok, res = coroutine.resume(co)
+    if not ok then
+      if RS.RecordError then RS.RecordError("planner", res) end
+      if cb then cb(nil, res) end
+      return
+    end
+    if coroutine.status(co) == "dead" then if cb then cb(res) end
+    else C_Timer.After(0, tick) end
+  end
+  tick()
+end
+
+-- How to get from section end `posKey` to section c at level L with flight paths fps:
+-- nil (walk) or { from = flight node, to = flight node } plus each node's map position.
+function P.TravelHow(posKey, L, fps, c)
+  local sp = L < 40 and "7" or "10"
+  local T = W.travel
+  local ci = TI[c.id]
+  local row = T["g" .. sp][posKey]
+  if not row then return nil end
+  local best, how = row[ci], nil
+  local F = flights(fps)
+  local to, fr = T["to" .. sp][posKey], T["from" .. sp]
+  for i, ri in pairs(F) do
+    for j, f in pairs(ri) do
+      if i ~= j then
+        local t = to[FPI[i]] + T.over + f + fr[FPI[j]][ci]
+        if t < best then best, how = t, { from = T.fps[FPI[i]], to = T.fps[FPI[j]] } end
+      end
+    end
+  end
+  return how, best
+end
+
+function P.FlightPathsInZone(z) return FPZ[z] or {} end
+function P.FlightMaster(id) local i = FPI[id]; return i and W.travel.fps[i] end
+
+P._internals = { offer = offer, makeOpt = makeOpt, options = options, step = step, complete = complete, travel = travel }

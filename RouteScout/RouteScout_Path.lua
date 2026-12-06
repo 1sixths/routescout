@@ -1,0 +1,473 @@
+-- RouteScout path: your chosen sections (picks) plus the planner's suggestion for the rest, kept per
+-- character, and turned into guide steps.
+local RS = _G.RouteScout
+local Path = {}
+RS.Path = Path
+local P                                   -- RS.Planner
+
+local function db()
+  RouteScoutDB.paths = RouteScoutDB.paths or {}
+  local k = UnitName("player") or "?"
+  RouteScoutDB.paths[k] = RouteScoutDB.paths[k] or { picks = {} }
+  return RouteScoutDB.paths[k]
+end
+Path.DB = db
+
+local function safe(fn, ...) local ok, a, b, c = pcall(fn, ...) if ok then return a, b, c end end
+
+-- Everything the planner needs to know about this character right now.
+function Path.CharacterInfo()
+  local info = { level = UnitLevel("player"), xp = UnitXP("player") }
+  local _, race = UnitRace("player"); info.race = race
+  local done = {}
+  if C_QuestLog and C_QuestLog.GetAllCompletedQuestIDs then
+    for _, q in ipairs(safe(C_QuestLog.GetAllCompletedQuestIDs) or {}) do done[#done + 1] = q end
+  elseif GetQuestsCompleted then
+    for q in pairs(safe(GetQuestsCompleted) or {}) do done[#done + 1] = q end
+  end
+  info.completed = done
+  info.log = {}
+  local okLog, log = pcall(RS.ReadQuestLog)
+  if okLog and log then for q in pairs(log) do info.log[#info.log + 1] = q end end
+  local key = (UnitName("player") or "?") .. "-" .. ((GetRealmName and GetRealmName() ~= "" and GetRealmName()) or "Forever")
+  local c = RouteScoutDB.chars and RouteScoutDB.chars[key]
+  if c and c.taxi then
+    info.taxi = {}
+    for id, n in pairs(c.taxi) do if type(id) == "number" then info.taxi[id] = n.state end end
+  end
+  local map = C_Map and safe(C_Map.GetBestMapForUnit, "player")
+  if map then
+    local W = _G.RouteScoutWorld
+    info.zone = W and W.u2a[map]
+    local p = safe(C_Map.GetPlayerMapPosition, map, "player")
+    if p and C_Map.GetWorldPosFromMapPos then
+      local cont, w = safe(C_Map.GetWorldPosFromMapPos, map, p)
+      if cont and w then local wx, wy = w:GetXY(); info.world = { cont, wx, wy } end
+    end
+  end
+  return info
+end
+
+local busy, again, waiting = false, false, {}
+-- Re-plan now (in slices); cb(plan) afterwards. The guide is rebuilt from the result. A request
+-- made while planning runs again right after, so nothing you click is lost.
+function Path.Recalc(cb)
+  P = RS.Planner
+  if not P or not P.Ready() then if cb then cb(nil) end return end
+  if cb then waiting[#waiting + 1] = cb end
+  if busy then again = true; return end
+  busy = true
+  local function finish(res)
+    if again then again = false; busy = false; return Path.Recalc() end
+    local cbs = waiting; waiting = {}
+    for _, f in ipairs(cbs) do pcall(f, res) end
+  end
+  cb = finish
+  local d = db()
+  local s = P.CharacterState(Path.CharacterInfo())
+  local why = Path.reason or "plan"; Path.reason = nil
+  P.Run(function()
+    local res = P.Plan(s, d.picks, d.sugg)
+    res.tree = P.Tree(res, 6, 2)
+    return res
+  end, function(res, err)
+    busy = false
+    if not res then RS.Say("Planner error: %s", tostring(err)); if cb then cb(nil) end return end
+    -- Picks the plan couldn't use any more (finished, or nothing left there) are dropped.
+    local used = {}
+    for i = 1, res.from do used[res.best.path[i].id] = true end
+    local keep = {}
+    for _, id in ipairs(d.picks) do if used[id] then keep[#keep + 1] = id end end
+    d.picks = keep
+    local segs, sugg = {}, {}
+    for i = 1, #res.best.path do
+      local p = res.best.path[i]
+      local seg = { id = p.id, name = p.name, z = p.z, L0 = p.L0, L1 = p.L1, min = p.min, n = p.n, qs = p.qs, stretch = p.stretch, pick = i <= res.from }
+      segs[#segs + 1] = seg
+      if i > res.from then sugg[#sugg + 1] = seg end
+    end
+    d.segs, d.sugg = segs, sugg
+    d.total = res.best.t
+    d.generated = (d.generated or 0) + 1
+    -- Log what was planned, so the session log can be compared with what really happened.
+    if RS.Log then
+      local parts = {}
+      for i, sg in ipairs(segs) do
+        if i > 10 then break end
+        parts[#parts + 1] = string.format("%s:%d-%d:%dm%s", sg.id, sg.L0, sg.L1, math.floor((sg.min or 0) + .5), sg.pick and "*" or "")
+      end
+      RS.Log("PLAN", why, string.format("%.1f", res.best.t / 3600), RS.Planner.Comfort(), table.concat(parts, ","))
+    end
+    Path.tree = res.tree
+    Path.last = res
+    Path.lastState = s
+    if RS.Guide and RS.Guide.Reload then pcall(RS.Guide.Reload) end
+    if cb then cb(res) end
+  end)
+end
+
+local function plog(...) if RS.Log then RS.Log(...) end end
+function Path.Pick(id) local d = db(); d.picks[#d.picks + 1] = id; d.sugg = nil; d.lock = nil; plog("PICK", id); Path.reason = "pick" end
+function Path.Unpick() local d = db(); plog("UNPICK", d.picks[#d.picks] or ""); table.remove(d.picks); d.lock = nil; Path.reason = "unpick" end
+function Path.ClearPicks() local d = db(); d.picks = {}; d.sugg = nil; d.lock = nil; plog("CLEAR"); Path.reason = "clear" end
+-- Choose `id` at step i of the current path: the steps before it become your picks, everything
+-- after it is planned again.
+function Path.ChooseAt(i, id)
+  local d = db()
+  local picks = {}
+  for k = 1, i - 1 do local sg = d.segs and d.segs[k]; if sg and sg.id ~= "grind" then picks[#picks + 1] = sg.id end end
+  picks[#picks + 1] = id
+  d.picks, d.sugg, d.lock = picks, nil, nil
+  plog("PICK", id, i); Path.reason = "pick"
+end
+-- Undo your choice at step i (and everything after it): back to the suggestion from there.
+function Path.RevertAt(i)
+  local d = db()
+  local picks = {}
+  -- keep only the choices you made above this row (recommendations stay recommendations)
+  local last = 0
+  for k = 1, i - 1 do local sg = d.segs and d.segs[k]; if sg and sg.pick then last = k end end
+  for k = 1, last do local sg = d.segs[k]; if sg.id ~= "grind" then picks[#picks + 1] = sg.id end end
+  d.picks, d.sugg, d.lock = picks, nil, nil
+  plog("UNPICK", i); Path.reason = "unpick"
+end
+function Path.Reset()
+  local d = db()
+  plog("RESET"); Path.reason = "reset"
+  d.picks, d.sugg, d.segs, d.total, d.lock = {}, nil, nil, nil, nil
+  local g = RouteScoutDB.guides and RouteScoutDB.guides[UnitName("player") or "?"]
+  if g then g.index, g.hold = 1, nil end
+end
+function Path.Picks() return db().picks end
+function Path.Segments() return db().segs or {} end
+function Path.Total() return db().total end
+function Path.Busy() return busy end
+
+---------------------------------------------------------------------------
+-- Guide steps for the path: for each section, a step to get there (walk or fly), then the
+-- section's own steps keeping only the quests planned for that visit.
+---------------------------------------------------------------------------
+local SHOW_SEGMENTS = 6
+
+local function worldOf(map, x, y)
+  if not (C_Map and C_Map.GetWorldPosFromMapPos and CreateVector2D and map and x) then return nil end
+  local ok, cont, v = pcall(C_Map.GetWorldPosFromMapPos, map, CreateVector2D(x / 100, y / 100))
+  if not ok or not v then return nil end
+  local wx, wy = v:GetXY()
+  return cont, wx, wy
+end
+
+-- Yards from (map, x, y) to the nearest of a section's planned stops (nil if we can't tell).
+local function nearestStop(map, x, y, pts)
+  local c, ax, ay = worldOf(map, x, y)
+  if not c then return nil end
+  local best
+  for _, p in ipairs(pts) do
+    if p[1] == c then
+      local d = math.sqrt((p[2] - ax) ^ 2 + (p[3] - ay) ^ 2)
+      if not best or d < best then best = d end
+    end
+  end
+  return best
+end
+
+local function npcFrom(text)
+  -- the NPC comes after the quest name's closing quote (quest names can contain " to ")
+  if not text then return nil end
+  return text:match("' to (.+)$") or text:match("' from (.+)$") or text:match(".* to (.+)$")
+end
+
+function Path.Route()
+  local W, S = _G.RouteScoutWorld, _G.RouteScoutSections
+  P = RS.Planner
+  if not W or not S or not P or not P.Ready() then return nil end
+  local d = db()
+  if not d.segs or #d.segs == 0 then return nil end
+  local steps, turnins = {}, {}
+  -- Every turn-in we know, so "Also turn in now" works for anything in your log you walk past.
+  for _, sec in pairs(S) do
+    for _, st in ipairs(sec) do
+      for _, a in ipairs(st.actions) do
+        if a.k == "turnin" and a.q and a.q > 0 and not turnins[a.q] then
+          turnins[a.q] = { map = a.map, x = a.x, y = a.y, npc = npcFrom(a.text) or "", quest = a.quest }
+        end
+      end
+    end
+  end
+  local okLog, log = pcall(RS.ReadQuestLog)
+  log = okLog and log or {}
+  local ready = {}
+  for q, e in pairs(log) do
+    local all = e.done
+    if not all and e.obj and #e.obj > 0 then
+      all = true
+      for _, o in ipairs(e.obj) do if o[3] ~= 1 then all = false break end end
+    end
+    if all then ready[q] = true end
+  end
+  -- Everything the whole path plans to do, and the XP/hour it plans to earn: a detour for a quest
+  -- has to beat that.
+  local planned = {}
+  for _, sg in ipairs(d.segs) do for _, q in ipairs(sg.qs or {}) do planned[q] = true end end
+  local rate = 0
+  if d.total and d.total > 0 then
+    rate = P.XPToSixty(UnitLevel("player"), UnitXP("player")) / d.total * 3600
+  end
+  local function value(q, Lnow)
+    -- needed for a follow-up the path does: always worth it
+    for _, k in ipairs(P.FollowUps(q)) do if planned[k] then return math.huge end end
+    return P.QuestXP(q, Lnow) or 0
+  end
+  local t = 0
+  local info = Path.lastState
+  local posKey = info and info.pos
+  local fps = {}
+  for k in pairs(info and info.fps or {}) do fps[k] = true end
+  local L = info and info.L or UnitLevel("player")
+  local shown = 0
+  for _, seg in ipairs(d.segs) do
+    if shown >= SHOW_SEGMENTS then break end
+    if seg.id == "grind" then
+      steps[#steps + 1] = { zone = "Anywhere", t = t, level = seg.L0, actions = {
+        { k = "note", q = 0, quest = "", text = string.format("Nothing worth questing at your level right now: kill mobs around your level until %d", seg.L1) } } }
+    else
+      local c = P.Chunk(seg.id)
+      local sec = S[seg.id]
+      if c and sec then
+        shown = shown + 1
+        local want = {}
+        for _, q in ipairs(seg.qs or {}) do want[q] = true end
+        -- getting there
+        local acts = {}
+        if posKey then
+          local how = P.TravelHow(posKey, L, fps, c)
+          if how then
+            acts[#acts + 1] = { k = "fly", q = 0, quest = "", text = string.format("Fly from %s to %s", how.from.name, how.to.name),
+              map = how.from.ui, x = how.from.x, y = how.from.y, lmap = how.to.ui, lx = how.to.x, ly = how.to.y }
+          end
+        end
+        local eu = c.eu
+        local hereNow = shown == 1 and C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player") == eu[1]
+        if not hereNow then acts[#acts + 1] = { k = "goto", q = 0, quest = "", text = string.format("Head to %s (%s)", c.label or c.name, seg.pick and "your pick" or "suggested"),
+          map = eu[1], x = eu[2], y = eu[3] } end
+        if #acts == 0 then acts[1] = { k = "note", q = 0, quest = "", text = string.format("You're in %s: start here.", c.label or c.name) } end
+        steps[#steps + 1] = { map = eu[1], zone = c.label or c.name, x = eu[2], y = eu[3], t = t, level = seg.L0, actions = acts, segment = seg.id }
+        local arriveIdx = #steps
+        -- Where this section's planned work happens (for "is it on the way?").
+        local pts = {}
+        for _, st in ipairs(sec) do
+          for _, a in ipairs(st.actions) do
+            if want[a.q] and a.map then local cc, wx, wy = worldOf(a.map, a.x, a.y); if cc then pts[#pts + 1] = { cc, wx, wy } end end
+          end
+        end
+        local speed = seg.L0 < 40 and 6.8 or 10.7
+        -- Finished quests in your log that turn in in this zone: hand them in if it's on the way or
+        -- pays for the trip; otherwise just say so (abandon to free the slot if you need it).
+        local here = {}
+        for q in pairs(ready) do
+          local ti = turnins[q]
+          if ti and ti.map == eu[1] then
+            local dist = nearestStop(ti.map, ti.x, ti.y, pts)
+            local v = value(q, seg.L0)
+            local detour = dist and (2 * dist * 1.2 / speed + 20) or nil
+            local worth = (dist and dist <= 150) or v == math.huge or (detour and rate > 0 and v / detour * 3600 >= rate)
+            ready[q] = nil
+            if worth then
+              here[#here + 1] = { k = "turnin", q = q, quest = ti.quest, text = string.format("Turn in '%s'%s (already done)", ti.quest or "?", ti.npc ~= "" and (" to " .. ti.npc) or ""),
+                map = ti.map, x = ti.x, y = ti.y }
+            else
+              acts[#acts + 1] = { k = "note", q = 0, quest = "", text = string.format("Not worth the trip: '%s' (%d XP, ~%d min away). Abandon it to free the slot if you need one.",
+                ti.quest or "?", v, math.floor((detour or 0) / 60 + .5)) }
+            end
+          end
+        end
+        -- Item-started quests: watch for the drop while you're here; suggest a few extra kills only
+        -- when the quest is worth more than the time.
+        local doneQ = C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted
+        for _, w in ipairs(c.watch or {}) do
+          if not log[w.q] and not (doneQ and doneQ(w.q)) and w.req <= seg.L1 + 1 and w.ql >= seg.L0 - 5 then
+            local mobs = table.concat(w.mobs, ", ")
+            acts[#acts + 1] = { k = "note", q = 0, quest = "", text = string.format("Keep an eye out: %s can drop from %s (~%d%% each). If it drops, accept '%s' and the plan adds it.",
+              w.item, mobs, math.floor(w.rate * 100 + .5), w.quest) }
+            local tkill = 20 + math.max(0, seg.L0 - 14) * 0.43
+            -- one extra kill: the mob's own XP plus the chance of the quest, against its time
+            local xpK = (45 + 5 * seg.L0) + w.rate * ((P.QuestXP(w.q, seg.L0) or w.base) + (w.fxp or 0) * 0.5)
+            local tK = tkill + w.rate * (w.t or 300)
+            if rate > 0 and xpK / tK * 3600 >= rate then
+              acts[#acts + 1] = { k = "note", q = 0, quest = "", text = string.format("Worth a few extra kills of %s while you're here for %s. Stop once the rest of the area is done.", w.mobs[1], w.item) }
+            end
+          end
+        end
+        -- Quests you're carrying from this section that the plan isn't doing (too hard, too slow).
+        for q in pairs(log) do
+          if not want[q] and not ready[q] and P.QuestChunk(q) == seg.id then
+            acts[#acts + 1] = { k = "note", q = 0, quest = "", text = string.format("Not in the plan: '%s' (not worth it at your level). Abandon it if you need the space.", RS.Planner.QuestName(q) or ("quest " .. q)) }
+          end
+        end
+        -- the section itself: ordered live for where you are and what you've done/are carrying
+        local start
+        if shown == 1 and hereNow and C_Map and C_Map.GetPlayerMapPosition then
+          local pm = C_Map.GetPlayerMapPosition(eu[1], "player")
+          if pm then local px, py = pm:GetXY(); start = RS.Solve and RS.Solve.World(eu[1], px * 100, py * 100) end
+        end
+        start = start or (RS.Solve and RS.Solve.World(eu[1], eu[2], eu[3]))
+        for _, st in ipairs(sec) do
+          for _, a in ipairs(st.actions) do
+            if a.q == 0 then acts[#acts + 1] = a end
+          end
+        end
+        -- The section you're in keeps its order once started; it only changes when a new order
+        -- saves real time (or you ask for one).
+        local lockIt = shown == 1 and hereNow
+        local lk = d.lock
+        local keep = lockIt and lk and lk.seg == seg.id and lk.keys or nil
+        local now = GetTime and GetTime() or 0
+        local solved, _, _, info
+        if RS.Solve then
+          solved, _, _, info = RS.Solve.Section(sec, want, {
+            log = log, L = seg.L0, start = start, extra = here, pre = P.Prereqs,
+            keep = keep, force = keep and lk.force, hold = keep and lk.sw and now - lk.sw < 60,
+            done = function(q) return doneQ and doneQ(q) end })
+        end
+        if lockIt and info then
+          if not keep then
+            d.lock = { seg = seg.id, keys = info.keys, v = (lk and lk.v or 0) + 1 }
+          else
+            lk.keys, lk.force = info.keys, nil
+            if info.switched then
+              lk.v, lk.sw = (lk.v or 0) + 1, now
+              local f = info.first
+              local msg = info.saved and string.format("Re-ordered %s: starting with %s saves ~%d min.", c.label or c.name,
+                f and f.quest and f.quest ~= "" and ("'" .. f.quest .. "'") or "what's nearest", math.floor(info.saved / 60 + .5))
+                or string.format("Re-ordered %s from where you are.", c.label or c.name)
+              plog("REORDER", seg.id, math.floor(info.saved or 0))
+              if RS.Say then RS.Say(msg) end
+              if solved and solved[1] then table.insert(solved[1].actions, 1, { k = "note", q = 0, quest = "", text = msg }) end
+            end
+          end
+        end
+        if solved and #solved > 0 then
+          for _, st in ipairs(solved) do
+            st.zone, st.t, st.level, st.segment = c.label or c.name, t + (st.dt or 0), seg.L0, seg.id
+            steps[#steps + 1] = st
+          end
+        else
+          if #here > 0 then
+            steps[#steps + 1] = { map = eu[1], zone = c.label or c.name, x = here[1].x, y = here[1].y, t = t, level = seg.L0, actions = here, segment = seg.id }
+          end
+          for _, st in ipairs(sec) do
+            local keep = {}
+            for _, a in ipairs(st.actions) do
+              if a.q and a.q > 0 and want[a.q] then keep[#keep + 1] = a end
+            end
+            if #keep > 0 then
+              steps[#steps + 1] = { map = st.map, zone = st.zoneName, x = st.x, y = st.y, t = t + (st.t or 0), level = seg.L0, actions = keep, segment = seg.id }
+            end
+          end
+        end
+        -- Flight paths: the ones you pass here are picked up; another one in this zone only if a
+        -- later trip on this path would fly from or to it and that saves more than the detour.
+        local fpSteps = {}
+        for _, f in ipairs(c.fpn or {}) do
+          if not fps[f] then fps[f] = true; fpSteps[#fpSteps + 1] = f end
+        end
+        for _, f in ipairs(P.FlightPathsInZone(c.z)) do
+          if not fps[f] then
+            local fp = P.FlightMaster(f)
+            local dist = fp and nearestStop(fp.ui, fp.x, fp.y, pts)
+            if dist then
+              local detour = 2 * dist * 1.2 / speed + 20
+              local saved, pk, LL = 0, seg.id, seg.L1
+              local with = {}
+              for k2 in pairs(fps) do with[k2] = true end
+              with[f] = true
+              for _, later in ipairs(d.segs) do
+                local lc = later ~= seg and later.id ~= "grind" and P.Chunk(later.id)
+                if lc and later.L0 >= seg.L1 then
+                  local _, t0 = P.TravelHow(pk, LL, fps, lc)
+                  local _, t1 = P.TravelHow(pk, LL, with, lc)
+                  if t0 and t1 then saved = saved + math.max(0, t0 - t1) end
+                  pk, LL = later.id, later.L1
+                end
+              end
+              if saved > detour then fps[f] = true; fpSteps[#fpSteps + 1] = f end
+            end
+          end
+        end
+        for n, f in ipairs(fpSteps) do
+          local fp = P.FlightMaster(f)
+          if fp then
+            table.insert(steps, arriveIdx + n, { map = fp.ui, zone = c.label or c.name, x = fp.x, y = fp.y, t = t, level = seg.L0, segment = seg.id, actions = {
+              { k = "fp", q = 0, quest = "", node = f, text = string.format("Get the %s flight path (talk to the flight master)", fp.name), map = fp.ui, x = fp.x, y = fp.y } } })
+          end
+        end
+        t = t + (seg.min or 0) * 60
+        posKey = seg.id
+        L = seg.L1
+      end
+    end
+  end
+  local _, class = UnitClass("player")
+  local _, race = UnitRace("player")
+  return { name = UnitName("player"), class = class, race = race, generated = "path-" .. tostring(d.generated) .. "-" .. tostring(d.lock and d.lock.v or 0),
+           note = "", steps = steps, turnins = turnins, fromPath = true }
+end
+
+-- When every quest planned for the section you're in is done, plan again for what's next.
+local function sectionWatch()
+  local d = db()
+  local sg = d.segs and d.segs[1]
+  if not sg or sg.id == "grind" or busy or not sg.qs or #sg.qs == 0 then return end
+  local isDone = C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted
+  if not isDone then return end
+  for _, q in ipairs(sg.qs) do if not isDone(q) then return end end
+  if d.lastDone == sg.id then return end
+  d.lastDone = sg.id
+  plog("SECTION", sg.id)
+  Path.reason = "section done"
+  Path.Recalc()
+end
+
+-- In the section you're in: every 15 s, if you've moved 100+ yards or your quest log changed,
+-- check whether a different order now saves real time (the guide keeps the order otherwise).
+local function orderWatch()
+  local d = db()
+  local lk = d.lock
+  if not lk or busy or not RS.Guide or not RS.Solve then return end
+  local sg = d.segs and d.segs[1]
+  if not sg or sg.id ~= lk.seg then return end
+  local c = P.Chunk(sg.id)
+  if not c or not (C_Map and C_Map.GetBestMapForUnit and C_Map.GetPlayerMapPosition) then return end
+  local map = C_Map.GetBestMapForUnit("player")
+  if map ~= c.eu[1] then return end
+  local pm = C_Map.GetPlayerMapPosition(map, "player")
+  if not pm then return end
+  local px, py = pm:GetXY()
+  local w = RS.Solve.World(map, px * 100, py * 100)
+  local okLog, log = pcall(RS.ReadQuestLog)
+  local ids = {}
+  for q in pairs(okLog and log or {}) do ids[#ids + 1] = q end
+  table.sort(ids)
+  local sig = table.concat(ids, ",")
+  local moved = w and (not lk.pos or lk.pos[1] ~= w[1] or math.sqrt((lk.pos[2] - w[2]) ^ 2 + (lk.pos[3] - w[3]) ^ 2) >= 100)
+  if moved or sig ~= lk.sig then
+    lk.pos, lk.sig = w or lk.pos, sig
+    pcall(RS.Guide.Reload)
+  end
+end
+
+-- "Re-order from here": a fresh order for the rest of this section, no threshold.
+function Path.Reorder()
+  local d = db()
+  if not d.lock then return RS.Say and RS.Say("Nothing to re-order: start a section first.") end
+  d.lock.force = true
+  if RS.Guide then pcall(RS.Guide.Reload) end
+end
+
+function Path.Init()
+  P = RS.Planner
+  if not P or not P.Init() then return end
+  C_Timer.NewTicker(15, function() pcall(sectionWatch); pcall(orderWatch) end)
+  -- Plan once things have settled after login, then whenever you level up.
+  C_Timer.After(12, function() Path.Recalc() end)
+end

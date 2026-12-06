@@ -1,0 +1,19 @@
+## Interface: 16001
+## Title: RouteScout
+## Notes: Leveling path planner, guide and activity logger for WoW Forever.
+## Author: Sam
+## Version: 0.3.11
+## OptionalDeps: QuestieDB, Questie, TomTom
+## SavedVariables: RouteScoutDB
+
+RouteScout.lua
+RouteScout_Share.lua
+RouteScout_World.lua
+RouteScout_Sections.lua
+RouteScout_Route.lua
+RouteScout_Planner.lua
+RouteScout_Solve.lua
+RouteScout_Path.lua
+RouteScout_Guide.lua
+RouteScout_Map.lua
+RouteScout_Minimap.lua
