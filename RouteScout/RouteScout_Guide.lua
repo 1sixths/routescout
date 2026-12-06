@@ -104,6 +104,20 @@ end
 -- Is one action done, given a fresh read of the quest log?
 local function actionDone(a, log)
   if a.k == "note" then return true end
+  if a.k == "dungeon" then
+    -- done when every quest of the run has its objectives done (or is handed in)
+    for _, q in ipairs(a.qs or { a.q }) do
+      if not completed(q) then
+        local e = log and log[q]
+        if not e then return false end
+        if not e.done then
+          if not (e.obj and #e.obj > 0) then return false end
+          for _, o in ipairs(e.obj) do if o[3] ~= 1 then return false end end
+        end
+      end
+    end
+    return true
+  end
   if a.k == "sethearth" then
     local b = RS.Travel and RS.Travel.Bind()
     return b ~= nil and b.inn == a.inn
@@ -164,7 +178,7 @@ end
 
 -- " (2/6)" style progress, using the game's own counts.
 local function progressText(a, log)
-  if a.k == "pickup" or a.k == "turnin" or a.k == "hearth" or a.k == "note" or a.k == "fly" or a.k == "fp" or a.k == "goto" or a.k == "train" or a.k == "sethearth" then return "" end
+  if a.k == "pickup" or a.k == "turnin" or a.k == "hearth" or a.k == "note" or a.k == "fly" or a.k == "fp" or a.k == "goto" or a.k == "train" or a.k == "sethearth" or a.k == "dungeon" then return "" end
   local o = objectiveFor(a, log)
   if o and o[2] and o[2] > 0 then
     local color = (o[3] == 1) and "|cff00ff00" or (o[1] > 0 and "|cffffd100" or "|cffaaaaaa")

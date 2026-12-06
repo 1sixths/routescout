@@ -324,6 +324,9 @@ function M.Tip(b)
   GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
   GameTooltip:AddLine(c.label or c.name)
   GameTooltip:AddLine(fmt("Quests here are for about levels %d-%d", c.lo, c.hi), .7, .7, .7)
+  if c.dungeon then
+    GameTooltip:AddLine(fmt("Dungeon: about 90 min including finding a group, plus picking up and handing in its %d quests.", #c.d.q), .8, .8, .8, true)
+  end
   local res = RS.Path.last
   local row
   for _, r in ipairs(res and res.rows or {}) do if r.o.c.id == b.id then row = r end end
@@ -453,6 +456,18 @@ local function build()
     self:SetText(gl()); RS.Path.DB().sugg = nil; replan(); M.ComputeComfort()
   end)
   gb:SetWidth(268)
+  local bl = function() return (RS.Planner.Buy() == "no") and "Quests needing bought items: skip" or "Quests needing bought items: include" end
+  local bb = button(bl(), 10, 98, "Some quests need crafted goods (bars, cloth, potions...). Include: the plan counts them and the guide reminds you at auction house towns and mailboxes (a bank alt can send them). Skip: leave them out.", function(self)
+    RS.Planner.SetBuy(RS.Planner.Buy() == "no" and "yes" or "no")
+    self:SetText(bl()); RS.Path.DB().sugg = nil; replan(); M.ComputeComfort()
+  end)
+  bb:SetWidth(268)
+  local dl = function() return (RS.Planner.Dungeons() == "never") and "Dungeons: never" or "Dungeons: suggest when worth it" end
+  local db_ = button(dl(), 10, 128, "Dungeons are priced like zones: ~90 min a run (incl. finding a group) plus getting and handing in their quests. Suggest: they go in your plan when they beat questing. Never: leave them out.", function(self)
+    RS.Planner.SetDungeons(RS.Planner.Dungeons() == "never" and "suggest" or "never")
+    self:SetText(dl()); RS.Path.DB().sugg = nil; replan(); M.ComputeComfort()
+  end)
+  db_:SetWidth(268)
   button("Refresh", 10, 38, "Plan again from where you are now (keeps your picks).", function() RS.Path.DB().sugg = nil; replan() end)
   button("Clear picks", 148, 38, "Drop all your picks and go back to the suggested path.", function() RS.Path.ClearPicks(); replan() end)
   button("Reset plan", 10, 8, "Start over: clear your picks, forget the old plan, and plan fresh from where you are.", function()

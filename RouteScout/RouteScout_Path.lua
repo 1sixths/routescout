@@ -257,6 +257,37 @@ function Path.Route()
     if pm and RS.Solve then local px, py = pm:GetXY(); me = RS.Solve.World(map, px * 100, py * 100) end
   end
   local prevEnd
+  -- Quests coming up that need bought items (crafted goods from the auction house, or a bank alt).
+  local function needsFor(q)
+    local list = P.BuyItems and P.BuyItems(q)
+    if not list or (C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and C_QuestLog.IsQuestFlaggedCompleted(q)) then return nil end
+    local out = {}
+    for _, it in ipairs(list) do
+      local have = GetItemCount and GetItemCount(it[1]) or 0
+      if it[3] == "a" and (have or 0) < it[2] then out[#out + 1] = string.format("%d %s", it[2] - (have or 0), it[1]) end
+    end
+    return #out > 0 and out or nil
+  end
+  -- In a town with an auction house right now: list what's coming up (next few sections).
+  do
+    local map = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+    local sub = GetSubZoneText and GetSubZoneText() or ""
+    local AH = { [1454] = true, [1458] = true, [1456] = true, [1453] = true, [1455] = true, [1457] = true }
+    if (map and AH[map]) or sub == "Booty Bay" or sub == "Gadgetzan" or sub == "Everlook" then
+      local lines, n = {}, 0
+      for _, sg in ipairs(d.segs) do
+        n = n + 1; if n > SHOW_SEGMENTS + 2 then break end
+        for _, q in ipairs(sg.qs or {}) do
+          local need = needsFor(q)
+          if need then lines[#lines + 1] = string.format("'%s' needs %s", P.QuestName and P.QuestName(q) or q, table.concat(need, ", ")) end
+        end
+      end
+      if #lines > 0 then
+        steps[#steps + 1] = { map = map, zone = "Auction house", t = 0, level = L, actions = { { k = "note", q = 0, quest = "",
+          text = "Auction house here - coming up: " .. table.concat(lines, "; ") .. ". Check prices before you move on." } } }
+      end
+    end
+  end
   -- Finished quests that turn in somewhere none of the next sections go (a city, an old zone):
   -- price the trip from here (walk, fly or hearth back) and fit them into the section you're
   -- starting, if they're worth it. The section's own ordering decides when.
@@ -325,7 +356,52 @@ function Path.Route()
     else
       local c = P.Chunk(seg.id)
       local sec = S[seg.id]
-      if c and sec then
+      if c and c.dungeon then
+        -- A dungeon: pick its quests up (on the way), run it, hand them in. Built as a little
+        -- section so the same ordering (and travel) applies.
+        local d = c.d
+        local acts = {}
+        local qset = {}
+        for _, q in ipairs(seg.qs or {}) do qset[q] = true end
+        local okLog, log0 = pcall(RS.ReadQuestLog)
+        log0 = okLog and log0 or {}
+        -- one stop for the run (all its quests), after every pick-up; each turn-in after the run
+        local runQ, all, names = nil, {}, {}
+        for _, q in ipairs(d.q) do if qset[q.q] then runQ = runQ or q.q; all[#all + 1] = q.q; names[#names + 1] = "'" .. (P.QuestName(q.q) or "?") .. "'" end end
+        for _, q in ipairs(d.q) do
+          if qset[q.q] then
+            local nm = P.QuestName(q.q) or "?"
+            if q.pick and not log0[q.q] then
+              acts[#acts + 1] = { map = q.pick[1], x = q.pick[2], y = q.pick[3], actions = { { k = "pickup", q = q.q, quest = nm, before = runQ,
+                text = string.format("Pick up '%s' (dungeon quest: %s)", nm, d.name), map = q.pick[1], x = q.pick[2], y = q.pick[3] } } }
+            end
+            acts[#acts + 1] = { map = q.turn[1], x = q.turn[2], y = q.turn[3], actions = { { k = "turnin", q = q.q, quest = nm, after = runQ,
+              text = string.format("Turn in '%s'", nm), map = q.turn[1], x = q.turn[2], y = q.turn[3] } } }
+          end
+        end
+        if runQ then
+          acts[#acts + 1] = { map = d.e[1], x = d.e[2], y = d.e[3], actions = { { k = "dungeon", q = runQ, qs = all, quest = d.name, work = 90 * 60,
+            text = string.format("Run %s (~90 min incl. finding a group) for %s", d.name, table.concat(names, ", ")), map = d.e[1], x = d.e[2], y = d.e[3] } } }
+        end
+        shown = shown + 1
+        local first = #steps + 1
+        local from = (shown == 1 and me) or prevEnd
+        local solved = RS.Solve and RS.Solve.Section(acts, qset, { log = log0, L = seg.L0, start = from or RS.Solve.World(d.e[1], d.e[2], d.e[3]),
+          pre = function() return nil end, travel = RS.Travel and function(a, b, h) return RS.Travel.Time(a, b, { L = seg.L0, fps = fps, hearth = h, t = h and math.huge or 0 }) end,
+          done = function(q) return doneQ and doneQ(q) end, quick = shown > 2 })
+        steps[#steps + 1] = { map = d.e[1], zone = c.label, x = d.e[2], y = d.e[3], t = t, level = seg.L0, segment = seg.id, actions = {
+          { k = "note", q = 0, quest = "", text = string.format("Dungeon: %s - %d quests, ~%d min with travel (%s). Look for a group while you collect the quests.",
+            d.name, #(seg.qs or {}), math.floor((seg.min or 0) + .5), seg.pick and "your pick" or "the planner rates it worth it for you") } } }
+        for _, st in ipairs(solved or acts) do
+          st.zone, st.t, st.level, st.segment = c.label, t + (st.dt or 0), seg.L0, seg.id
+          -- the run itself takes the run's time: the solver reads "~90 min" from the text
+          steps[#steps + 1] = st
+        end
+        t = t + (seg.min or 0) * 60
+        prevEnd = RS.Solve and RS.Solve.World(d.e[1], d.e[2], d.e[3])
+        posKey = seg.id
+        L = seg.L1
+      elseif c and sec then
         shown = shown + 1
         local want = {}
         for _, q in ipairs(seg.qs or {}) do want[q] = true end
@@ -371,6 +447,17 @@ function Path.Route()
         local speed = seg.L0 < 40 and 6.8 or 10.7
         -- Finished quests in your log that turn in in this zone: hand them in if it's on the way or
         -- pays for the trip; otherwise just say so (abandon to free the slot if you need it).
+        -- quests here that need bought items: say so on arrival (a bank alt can mail them to the inn's mailbox)
+        do
+          local inn = RS.Travel and RS.Travel.NearestInn(RS.Solve.World(eu[1], eu[2], eu[3]), 2500)
+          for q in pairs(want) do
+            local need = needsFor(q)
+            if need then
+              acts[#acts + 1] = { k = "note", q = 0, quest = "", text = string.format("'%s' needs %s (auction house or a bank alt)%s.",
+                P.QuestName and P.QuestName(q) or q, table.concat(need, ", "), inn and (": there's a mailbox by " .. inn.name) or "") }
+            end
+          end
+        end
         local here = {}
         if shown == 1 then
           for _, a in ipairs(away) do here[#here + 1] = a end; away = {}

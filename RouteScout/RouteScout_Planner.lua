@@ -45,6 +45,7 @@ local function speedf(L, d) return 1 + 0.15 * math.max(0, d - L) - 0.05 * math.m
 local XR, GF, WF = 1, 2.0, 1
 local ELITE_T = 3          -- elite objectives take about 3x as long (solo with care, or finding a group)
 local GROUP = "include"   -- group (elite) quests: include if worth it, or skip
+local BUY = "yes"         -- quests that need bought/crafted items (auction house, vendor, a bank alt)
 function P.SetPace(p)
   XR, GF, WF = 1, 2.0, 1
   if not p then return end
@@ -124,8 +125,33 @@ local function reach(s, sp)
   return R
 end
 
+local DG = {}            -- dungeons as options (pseudo-sections)
+local DTC = {}           -- travel to/from dungeons, remembered (position, dungeon, speed, flight paths known)
+local DUNG = "suggest"   -- dungeons: suggest when worth it, or never
+local DUNGEON_SECS = 90 * 60   -- a run incl. finding a group
+local function cworld(c, which)
+  local p = c[which]
+  return p and { p[1], p[2], p[3] }
+end
 local function travel(s, c)
   local sp = s.L < 40 and "7" or "10"
+  local T = W.travel
+  -- to or from a dungeon: the any-place travel (walk, flights) between the entrance and the section
+  local pc = CHBYID[s.pos]
+  if c.dungeon or (pc and pc.dungeon) then
+    if not RS.Travel then return 1800 end
+    local nf = 0
+    for _ in pairs(s.fps or {}) do nf = nf + 1 end
+    local key = tostring(s.pos) .. ">" .. c.id .. ":" .. sp .. ":" .. nf
+    local v = DTC[key]
+    if not v then
+      local from = pc and cworld(pc, "x")
+      local to = cworld(c, "e")
+      v = (from and to) and RS.Travel.Time(from, to, { L = s.L, fps = s.fps }) or 1800
+      DTC[key] = v
+    end
+    return v
+  end
   local T = W.travel
   local ci = TI[c.id]
   local row = T["g" .. sp][s.pos]
@@ -150,12 +176,14 @@ local function offer(c, s, minQ)
   local C = COMFORTS[COMF]
   local La = s.L + 1
   local secs, qx, qs, ok, stretch = 0, 0, {}, {}, {}
-  local elites, trips, tripList = {}, {}, {}
+  local elites, trips, tripList, extras = {}, {}, {}, {}
   local skipElite = GROUP == "skip"
   for _, e in ipairs(c.q) do
     local q, ql, req, st, pre, preg, tt, tw, base, mb, hk = e[1], e[2], e[3], e[4], e[5], e[6], e[7], e[8], e[9], e[10], e[11]
     local el = e[12] == 1
+    local ex = e[14] == 1                       -- slower than its zone's average: optional extra
     local held = s.inLog and s.inLog[q]          -- already in your quest log: picked up, earlier quests done
+    if e[15] == 1 and BUY == "no" and not held then st = 0 end   -- needs bought items, and you said no
     -- st == 0: started by a dropped item (or unknown). Only counts once it's in your log.
     -- picked up in another zone or a city you haven't been working in: priced as a trip below
     local away = not held and st ~= 0 and st ~= c.z and not s.zones[st] and e[13]
@@ -186,6 +214,12 @@ local function offer(c, s, minQ)
         g.xp = g.xp + qxp(base, ql, s.L)
         good = false
       end
+      if good and ex and not held then
+        if s.xbar then
+          extras[#extras + 1] = { q = q, t = tt + tw * (el and ELITE_T or 1) * WF * speedf(s.L, d), tn = tt + tw * WF * speedf(s.L, d), xp = qxp(base, ql, s.L), el = el }
+        end
+        good = false
+      end
       if good and el and held ~= "ready" then
         -- elite: skipped if you said so; otherwise kept only if it pays for its (much longer) time
         if not skipElite then
@@ -207,6 +241,25 @@ local function offer(c, s, minQ)
     for _, x in ipairs(elites) do
       -- (elite kills take ~3x as long but give 2x the XP each)
       if (x.xp + 2 * c.kr * x.tn * mobxp(s.L) * XR / c.mob) / x.t >= rate * 0.8 then
+        qs[#qs + 1] = x.q; secs = secs + x.t; qx = qx + x.xp
+      end
+    end
+  end
+  -- Extras (slower than this zone's average): worth it when they beat what the time would earn
+  -- elsewhere right now (s.xbar: the best other option, or grinding)
+  if #extras > 0 and s.xbar then
+    for _, x in ipairs(extras) do
+      local kill = (x.el and 2 or 1) * c.kr * x.tn * mobxp(s.L) * XR / c.mob
+      -- (a chain's first part is judged with the later parts it unlocks in this section)
+      local cx, ct = x.xp + kill, x.t
+      for _, k in ipairs(P.FollowUps(x.q)) do
+        local ke = c.byQ and c.byQ[k]
+        if ke then
+          cx = cx + qxp(ke[9], ke[2], s.L) + c.kr * (ke[7] + ke[8]) * mobxp(s.L) * XR / c.mob
+          ct = ct + ke[7] + ke[8]
+        end
+      end
+      if cx / ct >= s.xbar then
         qs[#qs + 1] = x.q; secs = secs + x.t; qx = qx + x.xp
       end
     end
@@ -248,7 +301,75 @@ local function offer(c, s, minQ)
   return secs, math.floor(qx + c.kr * secs * mobxp(s.L) * XR / c.mob + 0.5), qs, stretch
 end
 
+-- A dungeon now: its quests you can do (earlier quests done, not grey), their XP, the run's kill
+-- XP (shared with the group), and the time: the run (incl. finding a group) plus getting the
+-- quests that start outside (on the way here, or a trip from the entrance) and handing them in.
+local function dungeonOffer(dc, s)
+  local d = dc.d
+  if DUNG == "never" or s.L < d.lo - 2 or s.L > d.hi + 2 then return nil end
+  local La = s.L + 1
+  local qs, qx, ok = {}, 0, {}
+  for _, q in ipairs(d.q) do
+    local held = s.inLog and s.inLog[q.q]
+    if not isDone(s, q.q) and q.req <= La and q.ql >= s.L - 5 then
+      local good = true
+      if not held then
+        if #q.pre > 0 then
+          good = false
+          for _, p in ipairs(q.pre) do if isDone(s, p) or ok[p] then good = true break end end
+        end
+        for _, p in ipairs(q.preg) do if not (isDone(s, p) or ok[p]) then good = false end end
+      end
+      if good then ok[q.q] = true; qs[#qs + 1] = q.q; qx = qx + qxp(q.xp, q.ql, s.L) end
+    end
+  end
+  if #qs < 2 then return nil end
+  local extra = 0
+  local nf = 0
+  for _ in pairs(s.fps or {}) do nf = nf + 1 end
+  local ekey = dc.id .. "|" .. tostring(s.pos) .. "|" .. table.concat(qs, ",") .. "|" .. nf .. (s.L < 40 and "s" or "f")
+  if DTC[ekey] then extra = DTC[ekey]
+  elseif RS.Travel and RS.Solve then
+    local pc = CHBYID[s.pos]
+    local from = pc and cworld(pc, "x")
+    local ent = cworld(dc, "e")
+    local ctx = { L = s.L, fps = s.fps }
+    local seen = {}
+    for _, q in ipairs(d.q) do
+      if ok[q.q] and not (s.inLog and s.inLog[q.q]) then
+        for _, which in ipairs({ "pick", "turn" }) do
+          local p = q[which]
+          local key = p and (which .. p[1] .. ":" .. math.floor(p[2] / 5) .. ":" .. math.floor(p[3] / 5))
+          if p and not seen[key] then
+            seen[key] = true
+            local w = RS.Solve.World(p[1], p[2], p[3])
+            if w and ent then
+              local cost
+              if which == "pick" then
+                cost = 2 * RS.Travel.Time(ent, w, ctx)
+                if from then cost = math.min(cost, RS.Travel.Time(from, w, ctx) + RS.Travel.Time(w, ent, ctx) - RS.Travel.Time(from, ent, ctx)) end
+              else
+                cost = RS.Travel.Time(ent, w, ctx)          -- on your way out, toward what's next
+              end
+              extra = extra + math.max(30, cost)
+            end
+          end
+        end
+      end
+    end
+  end
+  DTC[ekey] = extra
+  local secs = DUNGEON_SECS + extra
+  return secs, math.floor(qx + mobxp(s.L) * XR * 75 + 0.5), qs, {}
+end
+
 local function makeOpt(s, c, minQ)
+  if c.dungeon then
+    local secs, xp, qs = dungeonOffer(c, s)
+    if not secs then return nil end
+    local tr = travel(s, c)
+    return { rate = xp / (secs + tr + PRM.SWITCH), c = c, tr = tr, secs = secs, xp = xp, qs = qs, pen = PRM.SWITCH, stretch = {} }
+  end
   if c.hi < s.L - 5 or c.lo > s.L + 3 then return nil end
   if c.lo <= 2 and START_ZONES[c.z] and c.z ~= HOME then return nil end
   local secs, xp, qs, stretch = offer(c, s, minQ or (s.zone == c.z and 2 or PRM.MIN_Q))
@@ -264,12 +385,34 @@ local function options(s, limit)
     local o = makeOpt(s, c)
     if o then out[#out + 1] = o end
   end
-  if #out == 0 then
-    -- nothing with a full set of quests: a smaller trip still beats grinding
+  -- Second look with the extras: a zone's slower quests are still worth it when they beat the
+  -- best other choice here (or grinding).
+  do
+    local best = 0
+    for _, o in ipairs(out) do if o.rate > best then best = o.rate end end
+    s.xbar = math.max(grindRate(s.L) * 1.1, best * 0.8)
+    local have = {}
+    for i, o in ipairs(out) do have[o.c] = i end
     for _, c in ipairs(CH) do
-      local o = makeOpt(s, c, 2)
+      if c.hasX then
+        local o = makeOpt(s, c)
+        if o then
+          local i = have[c]
+          if not i then out[#out + 1] = o elseif #o.qs > #out[i].qs then out[i] = o end
+        end
+      end
+    end
+    s.xbar = nil
+  end
+  if #out == 0 then
+    -- nothing with a full set of quests: a smaller trip (slower quests included, as long as
+    -- they beat grinding) still beats grinding
+    s.xbar = grindRate(s.L)
+    for _, c in ipairs(CH) do
+      local o = makeOpt(s, c, 1)
       if o then out[#out + 1] = o end
     end
+    s.xbar = nil
   end
   maybeYield()
   table.sort(out, function(a, b) return a.rate > b.rate end)
@@ -288,7 +431,7 @@ local function step(s, o)
   local added = copySet(s.added)
   for _, q in ipairs(o.qs) do added[q] = true end
   local probe = { base = s.base, added = added, zones = s.zones, L = L, X = X, inLog = s.inLog, fps = s.fps }
-  for _ = 1, 6 do
+  for _ = 1, (o.c.dungeon and 0 or 6) do
     if L >= 60 then break end
     probe.L, probe.X = L, X
     local ms, mx, mq, mst = offer(o.c, probe, 1)
@@ -402,14 +545,30 @@ function P.Init()
   end
   -- Names: a zone with several sections gets "part 1", "part 2"... in level order.
   local byZone = {}
-  for _, c in ipairs(CH) do byZone[c.z] = byZone[c.z] or {}; table.insert(byZone[c.z], c) end
+  for _, c in ipairs(CH) do
+    byZone[c.z] = byZone[c.z] or {}; table.insert(byZone[c.z], c)
+    c.byQ = {}
+    for _, e in ipairs(c.q) do c.byQ[e[1]] = e; if e[14] == 1 then c.hasX = true end end
+  end
   for _, list in pairs(byZone) do
     table.sort(list, function(a, b) return a.lo < b.lo end)
     for k, c in ipairs(list) do c.label = #list > 1 and (c.name .. " part " .. k) or c.name end
   end
+  -- Dungeons as options: a pseudo-section at the entrance (sections and dungeons share the list)
+  DG, DTC = {}, {}
+  for i, d in ipairs(W.dungeons or {}) do
+    local e = RS.Solve and RS.Solve.World(d.e[1], d.e[2], d.e[3])
+    if e then
+      local dc = { id = "dg:" .. d.name, name = d.name, label = "Dungeon: " .. d.name, z = -i, lo = d.lo, hi = d.hi, q = {},
+                   dungeon = true, d = d, e = e, x = e, eu = { d.e[1], d.e[2], d.e[3] }, xu = { d.e[1], d.e[2], d.e[3] } }
+      DG[#DG + 1] = dc; CH[#CH + 1] = dc; CHBYID[dc.id] = dc
+    end
+  end
   local settings = RouteScoutDB and RouteScoutDB.settings
   COMF = settings and settings.comfort or "medium"
+  DUNG = settings and settings.dungeons or "suggest"
   GROUP = settings and settings.group or "include"
+  BUY = settings and settings.buy or "yes"
   return true
 end
 
@@ -450,6 +609,20 @@ function P.Chunks() return CH end
 function P.QuestName(q) return W.names[q] end
 function P.Comfort() return COMF end
 function P.Group() return GROUP end
+function P.Buy() return BUY end
+function P.Dungeons() return DUNG end
+function P.SetDungeons(k)
+  DUNG = (k == "never") and "never" or "suggest"
+  RouteScoutDB.settings = RouteScoutDB.settings or {}
+  RouteScoutDB.settings.dungeons = DUNG
+end
+function P.IsDungeon(id) local c = CHBYID[id]; return c and c.dungeon and c.d end
+function P.SetBuy(k)
+  BUY = (k == "no") and "no" or "yes"
+  RouteScoutDB.settings = RouteScoutDB.settings or {}
+  RouteScoutDB.settings.buy = BUY
+end
+function P.BuyItems(q) local w = _G.RouteScoutWorld; return w and w.buy and w.buy[q] end
 function P.SetGroup(k)
   GROUP = (k == "skip") and "skip" or "include"
   RouteScoutDB.settings = RouteScoutDB.settings or {}
@@ -502,7 +675,7 @@ end
 -- Plan from state s. picks: section ids you chose, in order. prev: the last suggestion's segments
 -- (followed exactly when you're still on it, so taking the suggestion never changes the rest).
 -- Returns { best = state, picks = n, rows = { {o, d, stretch}, ... } }.
-function P.Plan(s, picks, prev)
+local function planOnce(s, picks, prev)
   budgetStart = debugprofilestop and debugprofilestop()
   local x = s
   local done = 0
@@ -572,6 +745,22 @@ end
 
 -- The choice tree: for each of the first n steps of plan res, the chosen section and the best
 -- other choices at that point, each with what it does to the whole trip (minutes).
+-- Dungeons are judged on the whole trip: the search can over-value a dungeon early on, so the
+-- plan without them is tried too and the quicker one wins (unless you picked a dungeon).
+function P.Plan(s, picks, prev)
+  if DUNG ~= "suggest" or #DG == 0 then return planOnce(s, picks, prev) end
+  local a = planOnce(s, picks, prev)
+  for _, id in ipairs(picks or {}) do if tostring(id):sub(1, 3) == "dg:" then return a end end
+  local hasD = false
+  for _, sg in ipairs(a.best.path) do if tostring(sg.id):sub(1, 3) == "dg:" then hasD = true break end end
+  if not hasD then return a end
+  DUNG = "never"
+  local ok, b = pcall(planOnce, s, picks, nil)
+  DUNG = "suggest"
+  if ok and b and b.best.t < a.best.t - 60 then return b end
+  return a
+end
+
 function P.Tree(res, n, alts)
   budgetStart = debugprofilestop and debugprofilestop()
   local rows = {}

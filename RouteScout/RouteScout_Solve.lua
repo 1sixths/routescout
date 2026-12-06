@@ -29,6 +29,7 @@ end
 
 -- Work time of one action, in seconds.
 local function workOf(a, L)
+  if a.work then return a.work end
   local tkill = 20 + math.max(0, (L or 20) - 14) * 0.43
   if a.k == "pickup" or a.k == "turnin" then return T_NPC end
   if a.k == "talk" or a.k == "explore" then return T_TALK end
@@ -137,6 +138,16 @@ function Solve.Section(secSteps, want, ctx)
       local pre, preg = ctx.pre(q)
       for _, p in ipairs(pre or {}) do if byQ[p] and byQ[p].turnin then table.insert(b.pickup.preds, byQ[p].turnin) end end
       for _, p in ipairs(preg or {}) do if byQ[p] and byQ[p].turnin then table.insert(b.pickup.preds, byQ[p].turnin) end end
+    end
+  end
+  -- explicit order across quests (a dungeon run after every pick-up, turn-ins after the run)
+  do
+    local runStop = {}
+    for _, x in ipairs(stops) do if x.acts[1].k == "dungeon" then runStop[x.q] = x end end
+    for _, x in ipairs(stops) do
+      local a = x.acts[1]
+      if a.after and runStop[a.after] and x ~= runStop[a.after] then table.insert(x.preds, runStop[a.after]) end
+      if a.before and runStop[a.before] and x ~= runStop[a.before] then table.insert(runStop[a.before].preds, x) end
     end
   end
   if #stops == 0 then return {}, ctx.start, 0, { keys = {} } end
@@ -326,6 +337,33 @@ function Solve.Section(secSteps, want, ctx)
   else
     route = freshR
     if ctx.keep and ctx.force then info.switched = true end
+  end
+  -- Vendor-bought items: use the vendor that's on your way between the stops around it.
+  do
+    local V = _G.RouteScoutWorld and _G.RouteScoutWorld.vend
+    for i, x in ipairs(route) do
+      local a = x.acts[1]
+      local alts = V and a.k == "buy" and a.target and V[a.target]
+      if alts then
+        local before = (i > 1 and (route[i - 1].endpos or route[i - 1].pos)) or start
+        local after = route[i + 1] and route[i + 1].pos
+        local best, bc
+        for _, v in ipairs(alts) do
+          local w = world(v[1], v[2], v[3])
+          if w then
+            local c = dist(before, w) + (after and dist(w, after) or 0)
+            if not bc or c < bc then best, bc = { v, w }, c end
+          end
+        end
+        if best and best[2] ~= x.pos then
+          local a0 = {}
+          for k, val in pairs(a) do a0[k] = val end
+          a0.map, a0.x, a0.y = best[1][1], best[1][2], best[1][3]
+          a0.text = string.format("Buy %d %s from %s", a.n or 1, a.target, best[1][4] or "a vendor")
+          x.acts[1], x.pos = a0, best[2]
+        end
+      end
+    end
   end
   -- Something you've started and are standing next to comes first (unless it's a long job and
   -- barely begun): never walk away from 2 of 3 shackles.
