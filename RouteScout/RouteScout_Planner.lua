@@ -853,30 +853,47 @@ end
 -- quick rough finish to 60 for the hours estimate.
 function P.Plan(s, picks, prev)
   budgetStart = debugprofilestop and debugprofilestop()
-  local x = s
-  for _, id in ipairs(picks or {}) do
+  picks = picks or {}
+  -- "Now": what to do from where you are (your pick, or the suggestion), with alternatives
+  local nowRows = whatNext(s, 10)
+  local function applyId(x, id)
     local c = CHBYID[id]
     local o = c and makeOpt(x, c)
-    if o then x = step(x, o) end
+    if o then return step(x, o) end
   end
-  local from = #x.path
-  local root = x
-  local rows = whatNext(x, 10)
-  for i, r in ipairs(rows) do r.best = (i == 1); r.d = 0 end
-  local cur = x
-  for k = 1, 6 do
+  local function pickRow(rows, id)
+    for _, r in ipairs(rows) do if r.o.c.id == id then return r end end
+  end
+  local from = 0
+  local picked = {}
+  local x1
+  local curId = picks[1]
+  if curId then x1 = applyId(s, curId); if x1 then from = 1; picked[1] = true else curId = nil end end
+  if not x1 then
+    if nowRows[1] then curId = nowRows[1].o.c.id; x1 = nowRows[1].n end
+  end
+  for i, r in ipairs(nowRows) do r.best = (i == 1); r.chosen = (r.o.c.id == curId); r.d = 0 end
+  -- "Next": what to do after that (your locked pick, or the suggestion)
+  local nextRows = x1 and whatNext(x1, 8) or {}
+  local nextId = picks[2]
+  local x2
+  if nextId and x1 then x2 = applyId(x1, nextId); if x2 then from = 2; picked[2] = true else nextId = nil end end
+  if not x2 and nextRows[1] then nextId = nextRows[1].o.c.id; x2 = nextRows[1].n end
+  for i, r in ipairs(nextRows) do r.best = (i == 1); r.chosen = (r.o.c.id == nextId); r.d = 0 end
+  -- any further picks, then the suggestion a few more times, then a rough finish
+  local cur = x2 or x1 or s
+  for i = 3, #picks do
+    local n = picks[i] and applyId(cur, picks[i])
+    if n then cur = n; from = i; picked[i] = true end
+  end
+  for _ = 1, 4 do
     if cur.L >= 60 then break end
-    local rr = (k == 1) and rows or whatNext(cur, 6)
-    if #rr == 0 then cur = grind(cur)
-    else
-      cur = rr[1].n
-      -- a short top-up grind is fine when it's all that's left before the next quests open up
-    end
+    local rr = whatNext(cur, 6)
+    if #rr == 0 then cur = grind(cur) else cur = rr[1].n end
     maybeYield()
   end
-  -- the rest: the search (only for the hours estimate and the map's path)
   if cur.L < 60 then cur = complete(cur, 6, 5) end
-  return { best = cur, from = from, rows = rows, start = x, root = s }
+  return { best = cur, from = from, picked = picked, rows = nowRows, rows2 = nextRows, start = s, root = s }
 end
 
 -- (kept for the old map rows: now just the "What next?" list as one row of choices)

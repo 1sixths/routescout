@@ -100,15 +100,14 @@ function Path.Recalc(cb)
     plog("PLANTIME", string.format("%.1f", GetTime() - started), res and "ok" or tostring(err))
     if not res then RS.Say("Planner error: %s", tostring(err)); if cb then cb(nil) end return end
     -- Picks the plan couldn't use any more (finished, or nothing left there) are dropped.
-    local used = {}
-    for i = 1, res.from do used[res.best.path[i].id] = true end
     local keep = {}
-    for _, id in ipairs(d.picks) do if used[id] then keep[#keep + 1] = id end end
+    for i = 1, res.from do keep[i] = (res.picked[i] and d.picks[i]) or false end
+    while #keep > 0 and not keep[#keep] do keep[#keep] = nil end
     d.picks = keep
     local segs, sugg = {}, {}
     for i = 1, #res.best.path do
       local p = res.best.path[i]
-      local seg = { id = p.id, name = p.name, z = p.z, L0 = p.L0, L1 = p.L1, min = p.min, n = p.n, qs = p.qs, stretch = p.stretch, pick = i <= res.from }
+      local seg = { id = p.id, name = p.name, z = p.z, L0 = p.L0, L1 = p.L1, min = p.min, n = p.n, qs = p.qs, stretch = p.stretch, pick = res.picked[i] == true }
       segs[#segs + 1] = seg
       if i > res.from then sugg[#sugg + 1] = seg end
     end
@@ -125,6 +124,7 @@ function Path.Recalc(cb)
       RS.Log("PLAN", why, string.format("%.1f", res.best.t / 3600), RS.Planner.Comfort(), table.concat(parts, ","))
     end
     Path.tree = res.tree
+    Path.tree2 = res.rows2
     Path.last = res
     Path.lastState = s
     if RS.Guide and RS.Guide.Reload then pcall(RS.Guide.Reload) end
@@ -132,27 +132,29 @@ function Path.Recalc(cb)
   end)
 end
 
-function Path.Pick(id) local d = db(); d.picks[#d.picks + 1] = id; d.sugg = nil; d.lock = nil; plog("PICK", id); Path.reason = "pick" end
+function Path.Pick(id) local d = db(); for k = 1, #d.picks do d.picks[k] = d.picks[k] or false end d.picks[#d.picks + 1] = id; d.sugg = nil; d.lock = nil; plog("PICK", id); Path.reason = "pick" end
 function Path.Unpick() local d = db(); plog("UNPICK", d.picks[#d.picks] or ""); table.remove(d.picks); d.lock = nil; Path.reason = "unpick" end
 function Path.ClearPicks() local d = db(); d.picks = {}; d.sugg = nil; d.lock = nil; plog("CLEAR"); Path.reason = "clear" end
 -- Choose `id` at step i of the current path: the steps before it become your picks, everything
 -- after it is planned again.
 function Path.ChooseAt(i, id)
+  -- picks are by position: 1 = the zone part you're doing now, 2 = the one after it. A spot you
+  -- haven't picked holds false and follows the suggestion.
   local d = db()
   local picks = {}
-  for k = 1, i - 1 do local sg = d.segs and d.segs[k]; if sg and sg.id ~= "grind" then picks[#picks + 1] = sg.id end end
-  picks[#picks + 1] = id
+  for k = 1, i - 1 do picks[k] = d.picks[k] or false end
+  picks[i] = id
+  if i == 1 and d.picks[2] then picks[2] = d.picks[2] end   -- keep your next pick if it still fits
   d.picks, d.sugg, d.lock = picks, nil, nil
   plog("PICK", id, i); Path.reason = "pick"
 end
--- Undo your choice at step i (and everything after it): back to the suggestion from there.
+-- Undo your pick at spot i: back to the suggestion there (later picks stay).
 function Path.RevertAt(i)
   local d = db()
   local picks = {}
-  -- keep only the choices you made above this row (recommendations stay recommendations)
-  local last = 0
-  for k = 1, i - 1 do local sg = d.segs and d.segs[k]; if sg and sg.pick then last = k end end
-  for k = 1, last do local sg = d.segs[k]; if sg.id ~= "grind" then picks[#picks + 1] = sg.id end end
+  for k, v in pairs(d.picks) do picks[k] = v end
+  picks[i] = false
+  while #picks > 0 and not picks[#picks] do picks[#picks] = nil end
   d.picks, d.sugg, d.lock = picks, nil, nil
   plog("UNPICK", i); Path.reason = "unpick"
 end
@@ -415,16 +417,18 @@ function Path.Route()
             local cls = UnitClass and select(2, UnitClass("player"))
             local tl = RS.TrainedLevel and RS.TrainedLevel()
             local lvl = UnitLevel("player") or seg.L0
-            for pass = 1, 2 do
-            local best
+            local function TT(a, b) return RS.Travel.Time(a, b, { L = seg.L0, fps = fps }) end
+            local localRate = (Path.tree and Path.tree[1] and Path.tree[1].o.rate * 3600) or rate
+            -- 1) every town on the way (or a short detour) with finished quests to hand in
+            local cands = {}
             for _, inn in ipairs(W0.inns) do
               local tw = RS.Solve.World(inn.ui, inn.x, inn.y)
               if tw and (tw[1] == from[1] or tw[1] == dest[1]) then
-                local list, xp = {}, 0
                 local function near(map, x, y)
                   local w = RS.Solve.World(map, x, y)
                   return w and w[1] == tw[1] and math.sqrt((w[2] - tw[2]) ^ 2 + (w[3] - tw[3]) ^ 2) <= 500
                 end
+                local list, xp = {}, 0
                 for q in pairs(ready) do
                   local ti = turnins[q]
                   if ti and near(ti.map, ti.x, ti.y) then
@@ -434,46 +438,66 @@ function Path.Route()
                       text = string.format("Turn in '%s'%s (already done)", ti.quest or "?", ti.npc ~= "" and (" to " .. ti.npc) or "") }
                   end
                 end
-                local train
+                local tr
                 if tl and lvl - tl >= 2 and cls and W0.trainers and W0.trainers[cls] and not trainPlanned then
-                  for _, tr in ipairs(W0.trainers[cls]) do
-                    if near(tr.ui, tr.x, tr.y) then train = tr break end
-                  end
+                  for _, x in ipairs(W0.trainers[cls]) do if near(x.ui, x.x, x.y) then tr = x break end end
                 end
-                if #list > 0 or train then
-                  local detour = RS.Travel.Time(from, tw, { L = seg.L0, fps = fps }) + RS.Travel.Time(tw, dest, { L = seg.L0, fps = fps }) - base
-                  detour = math.max(0, detour) + 30 * (#list + (train and 1 or 0))
-                  -- worth it: on the way, or it earns at least what questing would now (training
-                  -- counts as worth ~5 min of questing at 2-3 levels behind, ~15 min at 4+)
-                  local localRate = (Path.tree and Path.tree[1] and Path.tree[1].o.rate * 3600) or rate
-                  local tv = train and ((lvl - tl >= 6) and math.huge or (localRate * ((lvl - tl >= 4) and 900 or 300) / 3600)) or 0
-                  local worth = (detour <= 180) or (localRate > 0 and (xp + tv) / math.max(detour, 1) * 3600 >= localRate)
-                  local eff = math.min(1e9, xp + tv) / math.max(detour, 30)
-                  if RS.debugTown then print("TOWN", inn.name, #list, xp, train and "train" or "", math.floor(detour), worth, math.floor(rate)) end
-                  if worth and (not best or eff > best.eff) then
-                    best = { inn = inn, list = list, train = train, detour = detour, eff = eff }
-                  end
-                end
+                local detour = math.max(0, TT(from, tw) + TT(tw, dest) - base)
+                cands[#cands + 1] = { inn = inn, tw = tw, list = list, xp = xp, tr = tr, detour = detour }
               end
             end
-            if not best then break end
-            if best then
-              local zn = (C_Map and C_Map.GetMapInfo and (C_Map.GetMapInfo(best.inn.ui) or {}).name) or "town"
-              if best.train then
-                best.list[#best.list + 1] = { k = "train", q = 0, quest = "", trainedFor = lvl, map = best.train.ui, x = best.train.x, y = best.train.y,
-                  text = string.format("Train with %s (you last trained at level %d)", best.train.name, tl) }
-                trainPlanned = true
+            local stops = {}
+            for _, cd in ipairs(cands) do
+              if #cd.list > 0 then
+                local dt = cd.detour + 30 * #cd.list
+                if dt <= 180 or (localRate > 0 and cd.xp / math.max(dt, 1) * 3600 >= localRate) then cd.stop = true; stops[#stops + 1] = cd end
               end
+            end
+            -- 2) training: the trainer that adds the least to that route (a town you're stopping in
+            -- anyway costs only the visit), if it's worth it (~5 min of questing at 2-3 levels
+            -- behind, ~15 min at 4-5, always at 6+)
+            local tbest, tcost, tnear
+            for _, cd in ipairs(cands) do
+              if cd.tr then
+                local cost = cd.stop and 30 or (cd.detour + 30)
+                local near = TT(from, cd.tw)   -- ties: the one you reach first
+                if not tcost or cost < tcost or (cost == tcost and near < tnear) then tbest, tcost, tnear = cd, cost, near end
+              end
+            end
+            if tbest then
+              local behind = lvl - tl
+              local tv = behind >= 6 and math.huge or (localRate * (behind >= 4 and 900 or 300) / 3600)
+              if tbest.stop or tcost <= 180 or tv == math.huge or (localRate > 0 and tv / math.max(tcost, 1) * 3600 >= localRate) then
+                tbest.list[#tbest.list + 1] = { k = "train", q = 0, quest = "", trainedFor = lvl, map = tbest.tr.ui, x = tbest.tr.x, y = tbest.tr.y,
+                  text = string.format("Train with %s (you last trained at level %d)", tbest.tr.name, tl) }
+                tbest.train = tbest.tr
+                trainPlanned = true
+                if not tbest.stop then tbest.stop = true; stops[#stops + 1] = tbest end
+              end
+            end
+            if RS.debugTown then for _, cd in ipairs(cands) do if cd.stop then print("TOWN", cd.inn.name, #cd.list, cd.xp, cd.train and "train" or "", math.floor(cd.detour)) end end end
+            -- 3) visit them in travel order: the town you're standing in first, then the nearest next
+            local cur = from
+            while #stops > 0 do
+              local bi, bt
+              for i, cd in ipairs(stops) do local tt = TT(cur, cd.tw) if not bt or tt < bt then bi, bt = i, tt end end
+              local best = table.remove(stops, bi)
+              local zn = (C_Map and C_Map.GetMapInfo and (C_Map.GetMapInfo(best.inn.ui) or {}).name) or "town"
               for _, a in ipairs(best.list) do if a.q and a.q > 0 then ready[a.q] = nil end end
-              local town = RS.Solve.Section({}, {}, { extra = best.list, log = {}, L = seg.L0, start = from, finish = dest, pre = function() return nil end,
+              local town = RS.Solve.Section({}, {}, { extra = best.list, log = {}, L = seg.L0, start = cur, finish = dest, pre = function() return nil end,
                 travel = function(a, b, h) return RS.Travel.Time(a, b, { L = seg.L0, fps = fps, hearth = h, t = h and math.huge or 0 }) end,
                 done = function() return false end })
+              local what = {}
+              if best.train then what[#what + 1] = "train" end
+              if #best.list > (best.train and 1 or 0) then what[#what + 1] = "hand in finished quests" end
+              local here = bt < 20
               steps[#steps + 1] = { map = best.inn.ui, zone = zn, x = best.inn.x, y = best.inn.y, t = t, level = seg.L0, segment = seg.id, actions = {
-                { k = "note", q = 0, quest = "", text = string.format("On the way to %s: stop in %s (~%d min) - %s", c.label or c.name, zn, math.floor(best.detour / 60 + .5),
-                  table.concat((function() local o = {} if best.train then o[#o + 1] = "train" end if #best.list > (best.train and 1 or 0) then o[#o + 1] = "hand in finished quests" end return o end)(), " and ")) } } }
+                { k = "note", q = 0, quest = "", text = here and string.format("Before heading to %s, while you're in %s: %s", c.label or c.name, zn, table.concat(what, " and "))
+                  or string.format("On the way to %s: stop in %s (~%d min) - %s", c.label or c.name, zn, math.floor((best.detour + 30 * #best.list) / 60 + .5), table.concat(what, " and ")) } } }
               for _, st in ipairs(town or {}) do st.zone = zn; st.t = t; st.level = seg.L0; st.segment = seg.id; steps[#steps + 1] = st end
+              cur = best.tw
             end
-            end
+            if cur ~= from then prevEnd = cur end
           end
         end
         -- hearthing there beats flying/walking? (only when it's off cooldown by the time you leave)

@@ -260,37 +260,62 @@ function M.DrawSide()
   side.sub:SetText(RS.Path.Busy() and "|cffffd100Planning...|r" or (credit >= 60 and fmt("Rough time to level 60 (rested XP saves ~%d min)", credit / 60 + .5) or "Rough time to level 60"))
   for _, row in pairs(tree) do for _, b in pairs(row) do b:Hide() end end
   for _, l in ipairs(treeLabels) do l:Hide() end
-  -- "What next?": what fits you now, best first (look-ahead included). Click one to go there.
-  local rows = RS.Path.tree or {}
-  local y = -118
+  -- "Now": what you're doing (your pick in blue, or the suggestion in green) and what you could
+  -- switch to. "Next": what comes after it; your pick there is locked until you change it, and
+  -- the suggestion is marked so you can see when it differs.
   local picks = RS.Path.Picks()
-  local lbl = treeLabels[1]
-  if not lbl then lbl = side:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); treeLabels[1] = lbl end
-  lbl:ClearAllPoints(); lbl:SetPoint("TOPLEFT", side, "TOPLEFT", 10, y)
-  lbl:SetText(#picks > 0 and "What next? (after your picks)" or "What next?"); lbl:Show()
-  y = y - 16
+  local y = -118
   local fw = SIDE_W - 24
-  for k, row in ipairs(rows) do
-    if k > 7 then break end
+  local nowId
+  local function header(i, text)
+    local lbl = treeLabels[i]
+    if not lbl then lbl = side:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); treeLabels[i] = lbl end
+    lbl:ClearAllPoints(); lbl:SetPoint("TOPLEFT", side, "TOPLEFT", 10, y)
+    lbl:SetText(text); lbl:Show()
+    y = y - 15
+  end
+  local function item(r, k, row, slot, max)
     local o = row.o
-    local b = treeButton(1, k)
+    local b = treeButton(r, k)
     b:ClearAllPoints(); b:SetPoint("TOPLEFT", side, "TOPLEFT", 10, y)
-    b:SetSize(fw, 34)
-    b.row, b.item = 1, { id = o.c.id, name = o.c.label or o.c.name, seg = row.seg, sel = (k == 1), rowData = row }
+    b:SetSize(fw, 32)
+    local picked = row.chosen and picks[slot] == o.c.id
+    b.row, b.item = slot, { id = o.c.id, name = o.c.label or o.c.name, seg = row.seg, sel = row.chosen, pick = picked, rowData = row, slot = slot }
     local mins = math.floor((o.secs + o.tr) / 60 + .5)
     local rate = (o.xp / math.max(o.secs + o.tr, 1)) * 3600
-    local tag = (k == 1) and "|cff2d4d00recommended|r" or (row.usual and "|cff1a3d66usual next|r" or "")
-    if k == 1 then b.bg:SetColorTexture(LIME[1], LIME[2], LIME[3], 1) else b.bg:SetColorTexture(GREY[1], GREY[2], GREY[3], 1) end
+    local tag
+    if picked then tag = "|cff1a3d66your pick|r" elseif row.chosen then tag = "|cff2d4d00suggested|r" end
+    if not row.chosen and row.best then tag = "|cff2d4d00suggested|r" end
+    if not tag and row.usual then tag = "|cff1a3d66usual next|r" end
+    local col = picked and BLUE or (row.chosen and LIME or GREY)
+    b.bg:SetColorTexture(col[1], col[2], col[3], 1)
     b.text:SetTextColor(.05, .05, .05)
-    b.text:SetText(fmt("%s  %s\n~%d min  -  %.1fk XP/h  -  to level %d", o.c.label or o.c.name, tag, mins, rate / 1000, row.L1 or 0))
+    local nm = o.c.label or o.c.name
+    if slot == 2 and o.c.id == nowId then nm = nm .. " (the rest)" end
+    b.text:SetText(fmt("%s  %s\n~%d min  -  %.1fk XP/h  -  to level %d", nm, tag or "", mins, rate / 1000, row.L1 or 0))
     b:Show()
-    y = y - 38
+    y = y - 35
   end
-  if #picks > 0 then
-    local lb = treeLabels[2]
-    if not lb then lb = side:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); treeLabels[2] = lb end
-    lb:ClearAllPoints(); lb:SetPoint("TOPLEFT", side, "TOPLEFT", 10, y - 2)
-    lb:SetText("|cff99ccffYour picks come first (Clear picks to undo).|r"); lb:Show()
+  local nowRows, nextRows = RS.Path.tree or {}, RS.Path.tree2 or {}
+  for _, row in ipairs(nowRows) do if row.chosen then nowId = row.o.c.id end end
+  if #nowRows > 0 then
+    header(1, "Now:")
+    -- the one you're doing first, then up to 2 others to switch to
+    local shown = 0
+    for k, row in ipairs(nowRows) do if row.chosen then item(1, 1, row, 1); shown = 1 break end end
+    local n = 1
+    for _, row in ipairs(nowRows) do
+      if not row.chosen and n < 3 then n = n + 1; item(1, n, row, 1) end
+    end
+  end
+  if #nextRows > 0 then
+    y = y - 4
+    header(2, "Next (your current zone part ends heading there):")
+    local n = 0
+    for _, row in ipairs(nextRows) do if row.chosen then n = 1; item(2, 1, row, 2) break end end
+    for _, row in ipairs(nextRows) do
+      if not row.chosen and n < 5 then n = n + 1; item(2, n, row, 2) end
+    end
   end
   local tot = M.comfortTotals
   for _, k in ipairs(RS.Planner.ORDER) do
@@ -371,18 +396,22 @@ end
 function M.Click(id)
   if RS.Path.Busy() then M.pendingClick = id; M.DrawSide(); return end
   local picks = RS.Path.Picks()
-  if picks[#picks] == id then RS.Path.Unpick(); return replan() end
+  for slot = 1, 2 do if picks[slot] == id then RS.Path.RevertAt(slot); return replan() end end
   local res = RS.Path.last
   for _, r in ipairs(res and res.rows or {}) do
-    if r.o.c.id == id then RS.Path.Pick(id); return replan() end
+    if r.o.c.id == id then RS.Path.ChooseAt(1, id); return replan() end
+  end
+  for _, r in ipairs(res and res.rows2 or {}) do
+    if r.o.c.id == id then RS.Path.ChooseAt(2, id); return replan() end
   end
 end
 
 function M.TreeClick(b)
   if RS.Path.Busy() then return end
   local it = b.item
+  if it.pick then RS.Path.RevertAt(it.slot); return replan() end      -- undo your pick: back to the suggestion
   if it.sel then return end
-  RS.Path.ChooseAt(#RS.Path.Picks() + 1, it.id)
+  RS.Path.ChooseAt(it.slot, it.id)
   replan()
 end
 
@@ -401,7 +430,9 @@ function M.TreeTip(b)
     if row.usual then GameTooltip:AddLine("On the usual path from here (planned ahead with the full planner).", .6, .8, 1, true) end
     stretchLines(row.seg or {})
   end
-  GameTooltip:AddLine(it.sel and "The best choice right now (counting what it leads to next)." or "Click to go here next instead.", .6, .8, 1, true)
+  if it.pick then GameTooltip:AddLine("Your pick (locked). Click to undo it and go back to the suggestion.", .6, .8, 1, true)
+  elseif it.sel then GameTooltip:AddLine("The suggestion (counting what it leads to next). Click another to pick it instead.", .6, .8, 1, true)
+  else GameTooltip:AddLine(it.slot == 1 and "Click to switch to this now." or "Click to make this your next zone part (locked until you change it).", .6, .8, 1, true) end
   GameTooltip:Show()
 end
 
