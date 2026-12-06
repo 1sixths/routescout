@@ -137,6 +137,30 @@ function Path.Unpick() local d = db(); plog("UNPICK", d.picks[#d.picks] or ""); 
 function Path.ClearPicks() local d = db(); d.picks = {}; d.sugg = nil; d.lock = nil; plog("CLEAR"); Path.reason = "clear" end
 -- Choose `id` at step i of the current path: the steps before it become your picks, everything
 -- after it is planned again.
+-- Town names for the inns (the innkeeper alone doesn't say where you're going)
+local TOWNS = {
+  ["Innkeeper Shay"] = "Tarren Mill", ["Innkeeper Boorand Plainswind"] = "the Crossroads", ["Innkeeper Renee"] = "Brill",
+  ["Innkeeper Thulbek"] = "Grom'gol", ["Innkeeper Bates"] = "the Sepulcher", ["Innkeeper Norman"] = "Undercity",
+  ["Innkeeper Pala"] = "Thunder Bluff", ["Innkeeper Kauth"] = "Bloodhoof Village", ["Innkeeper Wiley"] = "Ratchet",
+  ["Innkeeper Skindle"] = "Booty Bay", ["Innkeeper Grosk"] = "Razor Hill", ["Innkeeper Gryshka"] = "Orgrimmar",
+  ["Innkeeper Karakul"] = "Stonard", ["Innkeeper Byula"] = "Camp Taurajo", ["Innkeeper Jayka"] = "Sun Rock Retreat",
+  ["Innkeeper Fizzgrimble"] = "Gadgetzan", ["Innkeeper Greul"] = "Camp Mojache", ["Innkeeper Shul'kar"] = "Kargath",
+  ["Innkeeper Adegwa"] = "Hammerfall", ["Innkeeper Sikewa"] = "Shadowprey Village", ["Innkeeper Abeqwa"] = "Freewind Post",
+  ["Innkeeper Vizzie"] = "Everlook", ["Innkeeper Kaylisk"] = "Splintertree Post", ["Lard"] = "Revantusk Village",
+  ["Calandrath"] = "Cenarion Hold", ["Jessica Chambers"] = "Light's Hope Chapel",
+  ["Innkeeper Farley"] = "Goldshire", ["Innkeeper Belm"] = "Kharanos", ["Innkeeper Helbrek"] = "Menethil Harbor",
+  ["Innkeeper Anderson"] = "Southshore", ["Innkeeper Firebrew"] = "Ironforge", ["Innkeeper Janene"] = "Theramore",
+  ["Innkeeper Brianna"] = "Lakeshire", ["Innkeeper Hearthstove"] = "Thelsamar", ["Innkeeper Saelienne"] = "Darnassus",
+  ["Innkeeper Keldamyr"] = "Dolanaar", ["Innkeeper Shaussiy"] = "Auberdine", ["Innkeeper Kimlya"] = "Astranaar",
+  ["Innkeeper Allison"] = "Stormwind", ["Innkeeper Trelayne"] = "Darkshire", ["Innkeeper Shyria"] = "Feathermoon Stronghold",
+  ["Innkeeper Thulfram"] = "Aerie Peak", ["Innkeeper Heather"] = "Sentinel Hill", ["Innkeeper Lyshaerya"] = "Nijel's Point",
+  ["Innkeeper Faralia"] = "Stonetalon Peak",
+}
+local function townName(inn)
+  local zn = C_Map and C_Map.GetMapInfo and (C_Map.GetMapInfo(inn.ui) or {}).name
+  return TOWNS[inn.name] or (zn and (inn.name .. "'s inn, " .. zn)) or inn.name
+end
+
 function Path.ChooseAt(i, id)
   -- picks are by position: 1 = the zone part you're doing now, 2 = the one after it. A spot you
   -- haven't picked holds false and follows the suggestion.
@@ -278,6 +302,7 @@ function Path.Route()
     if pm and RS.Solve then local px, py = pm:GetXY(); me = RS.Solve.World(map, px * 100, py * 100) end
   end
   local prevEnd, prevZone, trainPlanned
+  local handedAt = {}
   -- Quests coming up that need bought items (crafted goods from the auction house, or a bank alt).
   local function needsFor(q)
     local list = P.BuyItems and P.BuyItems(q)
@@ -482,8 +507,8 @@ function Path.Route()
               local bi, bt
               for i, cd in ipairs(stops) do local tt = TT(cur, cd.tw) if not bt or tt < bt then bi, bt = i, tt end end
               local best = table.remove(stops, bi)
-              local zn = (C_Map and C_Map.GetMapInfo and (C_Map.GetMapInfo(best.inn.ui) or {}).name) or "town"
-              for _, a in ipairs(best.list) do if a.q and a.q > 0 then ready[a.q] = nil end end
+              local zn = townName(best.inn)
+              for _, a in ipairs(best.list) do if a.q and a.q > 0 then ready[a.q] = nil; handedAt[a.q] = #steps + 1 end end
               local town = RS.Solve.Section({}, {}, { extra = best.list, log = {}, L = seg.L0, start = cur, finish = dest, pre = function() return nil end,
                 travel = function(a, b, h) return RS.Travel.Time(a, b, { L = seg.L0, fps = fps, hearth = h, t = h and math.huge or 0 }) end,
                 done = function() return false end })
@@ -494,7 +519,7 @@ function Path.Route()
               steps[#steps + 1] = { map = best.inn.ui, zone = zn, x = best.inn.x, y = best.inn.y, t = t, level = seg.L0, segment = seg.id, actions = {
                 { k = "note", q = 0, quest = "", text = here and string.format("Before heading to %s, while you're in %s: %s", c.label or c.name, zn, table.concat(what, " and "))
                   or string.format("On the way to %s: stop in %s (~%d min) - %s", c.label or c.name, zn, math.floor((best.detour + 30 * #best.list) / 60 + .5), table.concat(what, " and ")) } } }
-              for _, st in ipairs(town or {}) do st.zone = zn; st.t = t; st.level = seg.L0; st.segment = seg.id; steps[#steps + 1] = st end
+              for _, st in ipairs(town or {}) do st.zone = zn; st.t = t; st.level = seg.L0; st.segment = seg.id; st.townStop = true; steps[#steps + 1] = st end
               cur = best.tw
             end
             if cur ~= from then prevEnd = cur end
@@ -743,6 +768,21 @@ function Path.Route()
   end
   local trainBanner
   -- Time to train? New spell ranks come every 2 levels. Train where the route passes one of your
+  -- a quest handed in at a town stop isn't handed in again later in the route
+  do
+    local out = {}
+    for i, st in ipairs(steps) do
+      if not st.townStop and st.actions then
+        local keep = {}
+        for _, a in ipairs(st.actions) do
+          if not (a.k == "turnin" and a.q and handedAt[a.q] and handedAt[a.q] < i) then keep[#keep + 1] = a end
+        end
+        st.actions = keep
+      end
+      if not st.actions or #st.actions > 0 then out[#out + 1] = st end
+    end
+    steps = out
+  end
   -- class trainers; if it doesn't soon, a detour when you're far enough behind to make it worth it
   -- (4+ levels: up to ~5 min; 6+ levels: whatever it takes).
   do
