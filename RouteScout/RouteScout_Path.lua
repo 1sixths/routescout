@@ -240,6 +240,14 @@ function Path.Route()
     end
     if all then ready[q] = true end
   end
+  -- turn-in places for finished quests the planned sections don't cover (old zones, cities)
+  do
+    local W0 = _G.RouteScoutWorld
+    for q in pairs(ready) do
+      local p = not turnins[q] and W0 and W0.ti and W0.ti[q]
+      if p then turnins[q] = { map = p[1], x = p[2], y = p[3], npc = p[4] or "", quest = (W0.names and W0.names[q]) or (log[q] and log[q].title) or "?" } end
+    end
+  end
   -- Everything the whole path plans to do, and the XP/hour it plans to earn: a detour for a quest
   -- has to beat that.
   local planned = {}
@@ -407,6 +415,7 @@ function Path.Route()
             local cls = UnitClass and select(2, UnitClass("player"))
             local tl = RS.TrainedLevel and RS.TrainedLevel()
             local lvl = UnitLevel("player") or seg.L0
+            for pass = 1, 2 do
             local best
             for _, inn in ipairs(W0.inns) do
               local tw = RS.Solve.World(inn.ui, inn.x, inn.y)
@@ -434,14 +443,20 @@ function Path.Route()
                 if #list > 0 or train then
                   local detour = RS.Travel.Time(from, tw, { L = seg.L0, fps = fps }) + RS.Travel.Time(tw, dest, { L = seg.L0, fps = fps }) - base
                   detour = math.max(0, detour) + 30 * (#list + (train and 1 or 0))
-                  local worth = (detour <= 180) or (rate > 0 and xp / math.max(detour, 1) * 3600 >= rate)
-                    or (train and (lvl - tl >= 4) and detour <= 600) or (train and lvl - tl >= 6)
-                  if worth and (not best or detour < best.detour) then
-                    best = { inn = inn, list = list, train = train, detour = detour }
+                  -- worth it: on the way, or it earns at least what questing would now (training
+                  -- counts as worth ~5 min of questing at 2-3 levels behind, ~15 min at 4+)
+                  local localRate = (Path.tree and Path.tree[1] and Path.tree[1].o.rate * 3600) or rate
+                  local tv = train and ((lvl - tl >= 6) and math.huge or (localRate * ((lvl - tl >= 4) and 900 or 300) / 3600)) or 0
+                  local worth = (detour <= 180) or (localRate > 0 and (xp + tv) / math.max(detour, 1) * 3600 >= localRate)
+                  local eff = math.min(1e9, xp + tv) / math.max(detour, 30)
+                  if RS.debugTown then print("TOWN", inn.name, #list, xp, train and "train" or "", math.floor(detour), worth, math.floor(rate)) end
+                  if worth and (not best or eff > best.eff) then
+                    best = { inn = inn, list = list, train = train, detour = detour, eff = eff }
                   end
                 end
               end
             end
+            if not best then break end
             if best then
               local zn = (C_Map and C_Map.GetMapInfo and (C_Map.GetMapInfo(best.inn.ui) or {}).name) or "town"
               if best.train then
@@ -457,6 +472,7 @@ function Path.Route()
                 { k = "note", q = 0, quest = "", text = string.format("On the way to %s: stop in %s (~%d min) - %s", c.label or c.name, zn, math.floor(best.detour / 60 + .5),
                   table.concat((function() local o = {} if best.train then o[#o + 1] = "train" end if #best.list > (best.train and 1 or 0) then o[#o + 1] = "hand in finished quests" end return o end)(), " and ")) } } }
               for _, st in ipairs(town or {}) do st.zone = zn; st.t = t; st.level = seg.L0; st.segment = seg.id; steps[#steps + 1] = st end
+            end
             end
           end
         end

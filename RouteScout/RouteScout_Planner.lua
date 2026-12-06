@@ -386,7 +386,8 @@ local function makeOpt(s, c, minQ)
   end
   if c.hi < s.L - 5 or c.lo > s.L + 3 then return nil end
   if c.lo <= 2 and START_ZONES[c.z] and c.z ~= HOME then return nil end
-  local secs, xp, qs, stretch = offer(c, s, minQ or (s.zone == c.z and 2 or PRM.MIN_Q))
+  -- the zone you're in: even one quest left is worth finishing while you're here
+  local secs, xp, qs, stretch = offer(c, s, minQ or (s.zone == c.z and 1 or PRM.MIN_Q))
   if not secs then return nil end
   local tr = travel(s, c)
   local pen = (s.zone == c.z) and 0 or PRM.SWITCH
@@ -616,7 +617,9 @@ end
 function P.QuestXP(q, L)
   if not QINFO then indexQuests() end
   local i = QINFO[q]
-  return i and qxp(i.base, i.ql, L) or nil
+  if i then return qxp(i.base, i.ql, L) end
+  local t = W.ti and W.ti[q]                    -- quests outside the zone parts (old zones, cities)
+  return t and t[6] and qxp(t[6], t[5] or L, L) or nil
 end
 function P.QuestChunk(q) if not QINFO then indexQuests() end local i = QINFO[q]; return i and i.chunk end
 function P.FollowUps(q) if not KIDS then indexQuests() end return KIDS[q] or {} end
@@ -687,7 +690,7 @@ function P.CharacterState(info)
   if info.world then
     for _, c in ipairs(CH) do
       local x = c.x
-      if x[1] == info.world[1] then
+      if not c.dungeon and x[1] == info.world[1] then
         local d = (x[2] - info.world[2]) ^ 2 + (x[3] - info.world[3]) ^ 2
         if d < bd then bd, pos = d, c.id end
       end
@@ -696,7 +699,7 @@ function P.CharacterState(info)
   local inLog = {}
   for _, q in ipairs(info.log or {}) do inLog[q] = true end
   for _, q in ipairs(info.ready or {}) do inLog[q] = "ready" end
-  return { t = 0, pen = 0, L = info.level or 1, X = info.xp or 0, pos = pos or CH[1].id, zone = info.zone or HOME,
+  return { t = 0, pen = 0, L = info.level or 1, X = info.xp or 0, pos = pos or W.chunks[1].id, zone = info.zone or HOME,
            base = base, added = {}, zones = zones, fps = fps, path = {}, inLog = inLog }
 end
 
@@ -827,7 +830,7 @@ local function whatNext(x, limit)
     if usual[o.c.id] then sc = sc * 1.05 end          -- tie-break toward the planned-ahead path
     -- the zone you're in, with quests of it in your log: finish it unless something's clearly better
     if o.c.z == x.zone then
-      for _, q in ipairs(o.qs) do if x.inLog and x.inLog[q] then sc = sc * 1.25 break end end
+      for _, q in ipairs(o.qs) do if x.inLog and x.inLog[q] then sc = sc * 1.4 break end end
     end
     -- a zone's later part before its earlier part (its pick-ups, its town) only when clearly better
     for _, o2 in ipairs(opts) do
@@ -837,6 +840,12 @@ local function whatNext(x, limit)
     maybeYield()
   end
   table.sort(rows, function(a, b) return a.score > b.score end)
+  -- a dungeon is never the automatic pick (you need a group): it's offered, you choose it
+  if rows[1] and rows[1].o.c.dungeon then
+    for i = 2, #rows do
+      if not rows[i].o.c.dungeon then table.insert(rows, 1, table.remove(rows, i)) break end
+    end
+  end
   return rows
 end
 
