@@ -8,8 +8,8 @@ right now: chains, follow-ups and turn-ins done together, from wherever you're s
 
 The easy way: get **RouteScout Helper** from Sam on Discord and choose **Install / Update**.
 
-By hand: download [RouteScout.zip](https://github.com/1sixths/routescout/releases/latest/download/RouteScout.zip)
-and unzip it into your WoW Forever `Interface\AddOns` folder, so you end up with
+By hand: download [the latest version](https://github.com/1sixths/routescout/archive/refs/heads/main.zip)
+and unzip it, and copy the `RouteScout` folder inside into your WoW Forever `Interface\AddOns` folder, so you end up with
 `Interface\AddOns\RouteScout\RouteScout.toc`.
 
 In game: `/rscout map` (or right-click the minimap button) opens the planner; `/rscout help` lists commands.
