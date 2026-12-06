@@ -13,7 +13,7 @@ local ADDON = ...
 local RS = {}
 _G.RouteScout = RS
 
-local VERSION = "0.4.0"
+local VERSION = "0.4.1"
 RS.VERSION = VERSION
 local SAMPLE_EVERY = 2          -- seconds between activity samples
 local MAX_SAMPLES = 150000      -- per session safety cap (~83 hours)
@@ -893,6 +893,7 @@ local function help()
   say("/rscout map  - your road to 60: pick zones, see what each choice costs")
   say("/rscout replan  - plan your path again from where you are now")
   say("/rscout reorder - re-order the section you're in from where you stand")
+  say("/rscout pace  - how fast you kill (used to time quests and judge grinding)")
   say("/rscout minimap on|off  - show or hide the minimap button")
   say("/rscout log on|off  - pause or resume activity logging")
   say("/rscout probe  - show which game functions this client supports")
@@ -917,6 +918,8 @@ SlashCmdList.ROUTESCOUT = function(msg)
     if not ok then recordError("guide cmd", err); say("Guide error recorded.") end
   elseif cmd == "map" then
     if RS.Map then local ok, err = pcall(RS.Map.Toggle); if not ok then recordError("map", err); say("Map error recorded.") end end
+  elseif cmd == "pace" then
+    say(RS.Pace and RS.Pace.Describe() or "Pace tracking not loaded.")
   elseif cmd == "reorder" then
     if RS.Path and RS.Path.Reorder then RS.Path.Reorder() end
   elseif cmd == "replan" then

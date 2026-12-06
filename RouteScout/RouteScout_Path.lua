@@ -64,6 +64,9 @@ function Path.Recalc(cb)
   end
   cb = finish
   local d = db()
+  local pace = RS.Pace and RS.Pace.Get()
+  if P.SetPace then P.SetPace(pace) end
+  if pace then plog("PACE", string.format("%.2f", pace.kill or 0), string.format("%.2f", pace.grind or 0), string.format("%.2f", pace.xr or 0)) end
   local s = P.CharacterState(Path.CharacterInfo())
   local why = Path.reason or "plan"; Path.reason = nil
   P.Run(function()
@@ -229,7 +232,8 @@ function Path.Route()
     if shown >= SHOW_SEGMENTS then break end
     if seg.id == "grind" then
       steps[#steps + 1] = { zone = "Anywhere", t = t, level = seg.L0, actions = {
-        { k = "note", q = 0, quest = "", text = string.format("Nothing worth questing at your level right now: kill mobs around your level until %d", seg.L1) } } }
+        { k = "note", q = 0, quest = "", text = string.format("Grind ~%d min: kill mobs around your level until %d (%s)", math.floor((seg.min or 0) + 0.5), seg.L1,
+          ((seg.min or 0) <= 20) and "a short top-up that opens up the next quests" or "nothing left to quest at your level") } } }
     else
       local c = P.Chunk(seg.id)
       local sec = S[seg.id]

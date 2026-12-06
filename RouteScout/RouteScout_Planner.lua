@@ -40,7 +40,19 @@ local function qxp(base, ql, L)
   return base * m
 end
 local function speedf(L, d) return 1 + 0.15 * math.max(0, d - L) - 0.05 * math.min(5, math.max(0, L - d)) end
-local function grindRate(L) return mobxp(L) / (select(2, pace(L)) * 2.0) end   -- grinding: finding mobs, eating, no quest XP
+-- Your own pace (from RS.Pace, once it has enough solo kills): XR = kill XP vs the formula,
+-- GF = all-in seconds per grind kill vs the model's kill time, WF = quest work time factor.
+local XR, GF, WF = 1, 2.0, 1
+function P.SetPace(p)
+  XR, GF, WF = 1, 2.0, 1
+  if not p then return end
+  if p.xr then XR = math.max(0.5, math.min(2.0, p.xr)) end
+  if p.grind then GF = math.max(1.0, math.min(3.0, p.grind * 1.15))           -- measured grinding (+ breaks)
+  elseif p.kill then GF = math.max(1.2, math.min(3.0, p.kill * 1.5)) end       -- only quest kills: be careful
+  if p.kill then WF = math.max(0.75, math.min(1.3, 0.5 + 0.5 * p.kill)) end
+end
+function P.PaceFactors() return XR, GF, WF end
+local function grindRate(L) return mobxp(L) * XR / (select(2, pace(L)) * GF) end   -- grinding: finding mobs, eating, no quest XP
 
 local function addXP(L, X, g)
   X = X + g
@@ -160,7 +172,7 @@ local function offer(c, s, minQ)
       end
       if good then
         ok[q] = true; qs[#qs + 1] = q
-        secs = secs + tt + tw * speedf(s.L, d)
+        secs = secs + tt + tw * WF * speedf(s.L, d)
         qx = qx + qxp(base, ql, s.L)
         if str then stretch[#stretch + 1] = { q, math.floor(d + 0.5) } end
       end
@@ -175,13 +187,13 @@ local function offer(c, s, minQ)
       secs = secs + w.p * (w.t or 300)
     end
   end
-  return secs, math.floor(qx + c.kr * secs * mobxp(s.L) / c.mob + 0.5), qs, stretch
+  return secs, math.floor(qx + c.kr * secs * mobxp(s.L) * XR / c.mob + 0.5), qs, stretch
 end
 
-local function makeOpt(s, c)
+local function makeOpt(s, c, minQ)
   if c.hi < s.L - 5 or c.lo > s.L + 3 then return nil end
   if c.lo <= 2 and START_ZONES[c.z] and c.z ~= HOME then return nil end
-  local secs, xp, qs, stretch = offer(c, s, s.zone == c.z and 2 or PRM.MIN_Q)
+  local secs, xp, qs, stretch = offer(c, s, minQ or (s.zone == c.z and 2 or PRM.MIN_Q))
   if not secs then return nil end
   local tr = travel(s, c)
   local pen = (s.zone == c.z) and 0 or PRM.SWITCH
@@ -193,6 +205,13 @@ local function options(s, limit)
   for _, c in ipairs(CH) do
     local o = makeOpt(s, c)
     if o then out[#out + 1] = o end
+  end
+  if #out == 0 then
+    -- nothing with a full set of quests: a smaller trip still beats grinding
+    for _, c in ipairs(CH) do
+      local o = makeOpt(s, c, 2)
+      if o then out[#out + 1] = o end
+    end
   end
   maybeYield()
   table.sort(out, function(a, b) return a.rate > b.rate end)
@@ -259,12 +278,12 @@ local function complete(s, beam, branch)
     for _, x in ipairs(fr) do
       if x.L >= 60 then nx[#nx + 1] = x
       else
-        local g = grindRate(x.L)
-        local good = {}
-        -- (below level 6 the kill-time model overrates grinding: starting areas always quest)
-        for _, o in ipairs(options(x, branch)) do if x.L < 6 or o.xp / (o.secs + o.tr) > g then good[#good + 1] = o end end
-        if #good == 0 then nx[#nx + 1] = grind(x) end
-        for _, o in ipairs(good) do nx[#nx + 1] = step(x, o) end
+        -- Grinding is a last resort: when there's nothing to quest, or as a short top-up (20 min
+        -- or less to the next level) that the search keeps only if it pays off later.
+        local opts = options(x, branch)
+        for _, o in ipairs(opts) do nx[#nx + 1] = step(x, o) end
+        local need = ((XPN[x.L] or 0) - x.X) / grindRate(x.L)
+        if #opts == 0 or (x.L >= 6 and need <= 1200) then nx[#nx + 1] = grind(x) end
       end
     end
     for _, x in ipairs(nx) do x._p = proj(x) end
