@@ -831,7 +831,7 @@ local function whatNext(x, limit)
     end
     -- a zone's later part before its earlier part (its pick-ups, its town) only when clearly better
     for _, o2 in ipairs(opts) do
-      if o2 ~= o and o2.c.z == o.c.z and not o2.c.dungeon and o2.c.lo < o.c.lo then sc = sc * 0.9 break end
+      if o2 ~= o and o2.c.z == o.c.z and not o2.c.dungeon and o2.c.lo < o.c.lo then sc = sc * 0.8 break end
     end
     rows[#rows + 1] = { o = o, score = sc, usual = usual[o.c.id], L1 = n.L, seg = n.path[#n.path], n = n }
     maybeYield()
