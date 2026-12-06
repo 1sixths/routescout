@@ -248,6 +248,32 @@ function Path.Route()
   local fps = {}
   for k in pairs(info and info.fps or {}) do fps[k] = true end
   local L = info and info.L or UnitLevel("player")
+  -- Time to train? New spell ranks come every 2 levels: once you're 2+ behind, point to your
+  -- nearest class trainer on this continent first (skip it with Next if you'd rather wait).
+  local tl = RS.TrainedLevel and RS.TrainedLevel()
+  local lvl = UnitLevel("player") or L
+  local W = _G.RouteScoutWorld
+  local cls = UnitClass and select(2, UnitClass("player"))
+  if tl and lvl - tl >= 2 and W and W.trainers and cls and W.trainers[cls] and RS.Solve then
+    local me
+    local map = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+    local pm = map and C_Map.GetPlayerMapPosition and C_Map.GetPlayerMapPosition(map, "player")
+    if pm then local px, py = pm:GetXY(); me = RS.Solve.World(map, px * 100, py * 100) end
+    local best, bd
+    for _, tr in ipairs(W.trainers[cls]) do
+      local w = RS.Solve.World(tr.ui, tr.x, tr.y)
+      if me and w and w[1] == me[1] then
+        local dd = math.sqrt((w[2] - me[2]) ^ 2 + (w[3] - me[3]) ^ 2)
+        if not bd or dd < bd then best, bd = tr, dd end
+      end
+    end
+    if best then
+      local zn = (C_Map.GetMapInfo and C_Map.GetMapInfo(best.ui) or {}).name or "town"
+      steps[#steps + 1] = { map = best.ui, zone = zn, x = best.x, y = best.y, t = 0, level = lvl, actions = {
+        { k = "train", q = 0, quest = "", trainedFor = lvl, map = best.ui, x = best.x, y = best.y,
+          text = string.format("Train: visit %s (%s) - you last trained at level %d", best.name, zn, tl) } } }
+    end
+  end
   local shown = 0
   for _, seg in ipairs(d.segs) do
     if shown >= SHOW_SEGMENTS then break end
@@ -352,6 +378,7 @@ function Path.Route()
           solved, _, _, info = RS.Solve.Section(sec, want, {
             log = log, L = seg.L0, start = start, extra = here, pre = P.Prereqs,
             keep = keep, force = keep and lk.force, hold = keep and lk.sw and now - lk.sw < 60,
+            here = shown == 1 and hereNow and start or nil,
             done = function(q) return doneQ and doneQ(q) end })
         end
         if lockIt and info then

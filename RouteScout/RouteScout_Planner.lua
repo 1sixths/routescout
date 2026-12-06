@@ -43,6 +43,8 @@ local function speedf(L, d) return 1 + 0.15 * math.max(0, d - L) - 0.05 * math.m
 -- Your own pace (from RS.Pace, once it has enough solo kills): XR = kill XP vs the formula,
 -- GF = all-in seconds per grind kill vs the model's kill time, WF = quest work time factor.
 local XR, GF, WF = 1, 2.0, 1
+local ELITE_T = 3          -- elite objectives take about 3x as long (solo with care, or finding a group)
+local GROUP = "include"   -- group (elite) quests: include if worth it, or skip
 function P.SetPace(p)
   XR, GF, WF = 1, 2.0, 1
   if not p then return end
@@ -148,8 +150,11 @@ local function offer(c, s, minQ)
   local C = COMFORTS[COMF]
   local La = s.L + 1
   local secs, qx, qs, ok, stretch = 0, 0, {}, {}, {}
+  local elites = {}
+  local skipElite = GROUP == "skip"
   for _, e in ipairs(c.q) do
     local q, ql, req, st, pre, preg, tt, tw, base, mb, hk = e[1], e[2], e[3], e[4], e[5], e[6], e[7], e[8], e[9], e[10], e[11]
+    local el = e[12] == 1
     local held = s.inLog and s.inLog[q]          -- already in your quest log: picked up, earlier quests done
     -- st == 0: started by a dropped item (or unknown). Only counts once it's in your log.
     if not isDone(s, q) and (held or (st ~= 0 and ql >= s.L - 5 and req <= La
@@ -170,12 +175,27 @@ local function offer(c, s, minQ)
         local room = mb >= 0 and 2 or 1
         if d <= La + C.mob + room and hk <= 5 then str = true else good = false end
       end
+      if good and el and held ~= "ready" then
+        -- elite: skipped if you said so; otherwise kept only if it pays for its (much longer) time
+        if not skipElite then
+          elites[#elites + 1] = { q = q, t = tt + tw * ELITE_T * WF * speedf(s.L, d), xp = qxp(base, ql, s.L) }
+        end
+        good = false
+      end
       if good then
         ok[q] = true; qs[#qs + 1] = q
         if held == "ready" then secs = secs + math.min(tt, 120) + 30      -- objectives done: just the turn-in
         else secs = secs + tt + tw * WF * speedf(s.L, d) end
         qx = qx + qxp(base, ql, s.L)
         if str then stretch[#stretch + 1] = { q, math.floor(d + 0.5) } end
+      end
+    end
+  end
+  if #elites > 0 and secs > 0 then
+    local rate = (qx + c.kr * secs * mobxp(s.L) * XR / c.mob) / secs
+    for _, x in ipairs(elites) do
+      if (x.xp + c.kr * x.t * mobxp(s.L) * XR / c.mob) / x.t >= rate * 0.8 then
+        qs[#qs + 1] = x.q; secs = secs + x.t; qx = qx + x.xp
       end
     end
   end
@@ -348,6 +368,7 @@ function P.Init()
   end
   local settings = RouteScoutDB and RouteScoutDB.settings
   COMF = settings and settings.comfort or "medium"
+  GROUP = settings and settings.group or "include"
   return true
 end
 
@@ -387,6 +408,12 @@ end
 function P.Chunks() return CH end
 function P.QuestName(q) return W.names[q] end
 function P.Comfort() return COMF end
+function P.Group() return GROUP end
+function P.SetGroup(k)
+  GROUP = (k == "skip") and "skip" or "include"
+  RouteScoutDB.settings = RouteScoutDB.settings or {}
+  RouteScoutDB.settings.group = GROUP
+end
 function P.SetComfort(k)
   if not COMFORTS[k] then return end
   COMF = k

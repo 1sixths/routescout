@@ -52,7 +52,7 @@ function Solve.Section(secSteps, want, ctx)
   local log, done = ctx.log or {}, ctx.done or function() return false end
   local speed = (ctx.L or 1) < 40 and 6.8 or 10.7
   local stops, notesFor = {}, {}
-  local byQ = {}
+  local byQ, doneAt = {}, {}
   local function add(a, order)
     local q = a.q
     local held = log[q] ~= nil
@@ -64,8 +64,27 @@ function Solve.Section(secSteps, want, ctx)
     if a.k == "pickup" and held then return end
     if a.k == "turnin" and byQ[q] and byQ[q].turnin then return end
     if a.k ~= "pickup" and a.k ~= "turnin" and objectivesDone then return end
+    local work, progress = workOf(a, ctx.L), 0
+    if a.k ~= "pickup" and a.k ~= "turnin" and e and a.target then
+      -- this objective on its own: skip it when it's done, count only what's left when started
+      local needle = a.target:lower()
+      for _, o in ipairs(e.obj or {}) do
+        if (o[4] or ""):lower():find(needle, 1, true) then
+          if o[3] == 1 then
+            doneAt[q] = doneAt[q] or {}
+            table.insert(doneAt[q], { w = world(a.map, a.x, a.y), map = a.map, x = a.x, y = a.y })
+            return
+          end
+          if (o[2] or 0) > 0 and (o[1] or 0) > 0 then
+            progress = o[1] / o[2]
+            work = work * (1 - progress)
+          end
+          break
+        end
+      end
+    end
     local s = { q = q, kind = (a.k == "pickup" and "pickup") or (a.k == "turnin" and "turnin") or "obj",
-                acts = { a }, pos = world(a.map, a.x, a.y), work = workOf(a, ctx.L), order = order }
+                acts = { a }, pos = world(a.map, a.x, a.y), work = work, progress = progress, order = order }
     stops[#stops + 1] = s
     byQ[q] = byQ[q] or { objs = {} }
     if s.kind == "pickup" then byQ[q].pickup = s
@@ -285,6 +304,41 @@ function Solve.Section(secSteps, want, ctx)
   else
     route = freshR
     if ctx.keep and ctx.force then info.switched = true end
+  end
+  -- Something you've started and are standing next to comes first (unless it's a long job and
+  -- barely begun): never walk away from 2 of 3 shackles.
+  if ctx.here then
+    local front, rest = {}, {}
+    for _, x in ipairs(route) do
+      local near = x.pos and dist(ctx.here, x.pos) <= 250
+      for _, sp in ipairs(x.kind == "obj" and x.progress > 0 and not near and x.acts[1].spots or {}) do
+        local w = world(sp[1], sp[2], sp[3])
+        if w and dist(ctx.here, w) <= 250 then near = true break end
+      end
+      -- (or: you just finished another objective of the same quest right here; its mobs are
+      -- often mixed in with these, whatever the spawn data's main spot says)
+      if not near and x.kind == "obj" and x.progress > 0 and x.work <= 300 then
+        for _, d in ipairs(doneAt[x.q] or {}) do
+          if d.w and dist(ctx.here, d.w) <= 300 then
+            near = true
+            -- point the step where you are, not at the spawn data's main spot
+            local a0 = {}
+            for k, v in pairs(x.acts[1]) do a0[k] = v end
+            a0.map, a0.x, a0.y = d.map, d.x, d.y
+            a0.text = (a0.text or "") .. " - finish it here, they're mixed in"
+            x.acts[1], x.pos = a0, d.w
+            break
+          end
+        end
+      end
+      if x.kind == "obj" and x.progress > 0 and near
+         and (x.work <= 300 or x.progress >= 0.5) then front[#front + 1] = x
+      else rest[#rest + 1] = x end
+    end
+    if #front > 0 and #rest > 0 then
+      route = front
+      for _, x in ipairs(rest) do route[#route + 1] = x end
+    end
   end
   local cur = cost(route)
   info.keys = {}

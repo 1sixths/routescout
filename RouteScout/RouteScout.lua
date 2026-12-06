@@ -13,7 +13,7 @@ local ADDON = ...
 local RS = {}
 _G.RouteScout = RS
 
-local VERSION = "0.4.3"
+local VERSION = "0.4.4"
 RS.VERSION = VERSION
 local SAMPLE_EVERY = 2          -- seconds between activity samples
 local MAX_SAMPLES = 150000      -- per session safety cap (~83 hours)
@@ -727,6 +727,21 @@ H.GOSSIP_SHOW = function()
 end
 H.QUEST_GREETING, H.QUEST_PROGRESS, H.QUEST_FINISHED = opener("quest"), opener("quest"), closer
 H.TAXIMAP_CLOSED = closer
+-- Opening your class trainer counts as training (for the "time to train" reminder).
+H.TRAINER_SHOW = function()
+  local c = DB.chars[charKey()]
+  if not c then return end
+  c.trained = UnitLevel("player")
+  log("TRAIN", c.trained)
+end
+-- When did this character last train? Unknown for characters from before this was tracked:
+-- assume two levels ago, so they get one reminder.
+function RS.TrainedLevel()
+  local c = DB.chars and DB.chars[charKey()]
+  if not c then return nil end
+  if not c.trained then c.trained = math.max(1, (UnitLevel("player") or 1) - 2) end
+  return c.trained
+end
 H.TAXIMAP_OPENED = function()
   openWindow = "taxi"
   local c = DB.chars[charKey()]

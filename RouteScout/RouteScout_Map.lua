@@ -447,6 +447,12 @@ local function build()
     b:SetScript("OnLeave", function() GameTooltip:Hide() end)
     return b
   end
+  local gl = function() return (RS.Planner.Group() == "skip") and "Group (elite) quests: skip" or "Group (elite) quests: include if worth it" end
+  local gb = button(gl(), 10, 68, "Elite quests need a group or take ~3x as long solo. Include: the plan keeps them only when they're worth that time. Skip: never plans them.", function(self)
+    RS.Planner.SetGroup(RS.Planner.Group() == "skip" and "include" or "skip")
+    self:SetText(gl()); RS.Path.DB().sugg = nil; replan(); M.ComputeComfort()
+  end)
+  gb:SetWidth(268)
   button("Refresh", 10, 38, "Plan again from where you are now (keeps your picks).", function() RS.Path.DB().sugg = nil; replan() end)
   button("Clear picks", 148, 38, "Drop all your picks and go back to the suggested path.", function() RS.Path.ClearPicks(); replan() end)
   button("Reset plan", 10, 8, "Start over: clear your picks, forget the old plan, and plan fresh from where you are.", function()
