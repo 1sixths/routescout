@@ -393,6 +393,7 @@ function G.Render()
     lines[#lines + 1] = (done and "|cff00ff00[x]|r " or "|cffffffff[ ]|r ") .. text
   end
   for _, e in ipairs(readyHere(step, log)) do lines[#lines + 1] = e end
+  if r.banner and not (a and a.k == "train") then lines[#lines + 1] = "|cffffd100" .. r.banner .. "|r" end
   layout(lines)
 end
 
@@ -548,7 +549,8 @@ function G.Reload()
         local st = r.steps[i]
         local k = stepKey(st)
         local a = st.actions and st.actions[1]
-        if k and not oldKeys[k] and a and (a.k == "train" or a.k == "sethearth") then s.index = i break end
+        -- (only detours to train: training on your way waits for its place in the route)
+        if k and not oldKeys[k] and a and ((a.k == "train" and (a.text or ""):find("^Detour")) or a.k == "sethearth") then s.index = i break end
       end
     end
   end

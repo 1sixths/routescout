@@ -757,10 +757,10 @@ end
 function P.Plan(s, picks, prev)
   for _, id in ipairs(picks or {}) do if tostring(id):sub(1, 3) == "dg:" then return planOnce(s, picks, prev) end end
   if DUNG ~= "suggest" then return planOnce(s, picks, prev) end
+  -- (no pcall here: the planner pauses between frames, and the game can't pause inside a pcall)
   DUNG = "never"
-  local ok, res = pcall(planOnce, s, picks, prev)
+  local res = planOnce(s, picks, prev)
   DUNG = "suggest"
-  if not ok then error(res) end
   return res
 end
 
@@ -811,6 +811,7 @@ end
 
 -- Run fn in a coroutine across frames; cb(result) when finished.
 function P.Run(fn, cb)
+  if DUNG == "never" and RouteScoutDB and RouteScoutDB.settings and RouteScoutDB.settings.dungeons ~= "never" then DUNG = "suggest" end
   local co = coroutine.create(fn)
   local function tick()
     budgetStart = debugprofilestop and debugprofilestop()

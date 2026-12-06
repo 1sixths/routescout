@@ -62,6 +62,8 @@ end
 local busy, again, waiting = false, false, {}
 -- Re-plan now (in slices); cb(plan) afterwards. The guide is rebuilt from the result. A request
 -- made while planning runs again right after, so nothing you click is lost.
+local function plog(...) if RS.Log then RS.Log(...) end end
+
 function Path.Recalc(cb)
   P = RS.Planner
   if not P or not P.Ready() then if cb then cb(nil) end return end
@@ -78,14 +80,24 @@ function Path.Recalc(cb)
   local pace = RS.Pace and RS.Pace.Get()
   if P.SetPace then P.SetPace(pace) end
   if pace then plog("PACE", string.format("%.2f", pace.kill or 0), string.format("%.2f", pace.grind or 0), string.format("%.2f", pace.xr or 0)) end
-  local s = P.CharacterState(Path.CharacterInfo())
+  local okS, s = pcall(function() return P.CharacterState(Path.CharacterInfo()) end)
+  if not okS then
+    busy = false
+    if RS.RecordError then RS.RecordError("plan-start", s) end
+    RS.Say("Planner error: %s", tostring(s))
+    return
+  end
   local why = Path.reason or "plan"; Path.reason = nil
+  local started = GetTime()
+  Path.started = started
+  plog("PLANSTART", why)
   P.Run(function()
     local res = P.Plan(s, d.picks, d.sugg)
     res.tree = P.Tree(res, 6, 2)
     return res
   end, function(res, err)
     busy = false
+    plog("PLANTIME", string.format("%.1f", GetTime() - started), res and "ok" or tostring(err))
     if not res then RS.Say("Planner error: %s", tostring(err)); if cb then cb(nil) end return end
     -- Picks the plan couldn't use any more (finished, or nothing left there) are dropped.
     local used = {}
@@ -120,7 +132,6 @@ function Path.Recalc(cb)
   end)
 end
 
-local function plog(...) if RS.Log then RS.Log(...) end end
 function Path.Pick(id) local d = db(); d.picks[#d.picks + 1] = id; d.sugg = nil; d.lock = nil; plog("PICK", id); Path.reason = "pick" end
 function Path.Unpick() local d = db(); plog("UNPICK", d.picks[#d.picks] or ""); table.remove(d.picks); d.lock = nil; Path.reason = "unpick" end
 function Path.ClearPicks() local d = db(); d.picks = {}; d.sugg = nil; d.lock = nil; plog("CLEAR"); Path.reason = "clear" end
@@ -616,6 +627,7 @@ function Path.Route()
       end
     end
   end
+  local trainBanner
   -- Time to train? New spell ranks come every 2 levels. Train where the route passes one of your
   -- class trainers; if it doesn't soon, a detour when you're far enough behind to make it worth it
   -- (4+ levels: up to ~5 min; 6+ levels: whatever it takes).
@@ -647,7 +659,8 @@ function Path.Route()
         for _, p in ipairs(pts) do
           for _, x in ipairs(tw) do
             if p and x.w and p[1] == x.w[1] and math.sqrt((p[2] - x.w[2]) ^ 2 + (p[3] - x.w[3]) ^ 2) <= 400 then
-              table.insert(steps, i + 1, trainStep(x.tr, string.format("Train with %s (%s) - on your way; you last trained at level %d", x.tr.name, zoneName(x.tr.ui), tl)))
+              table.insert(steps, i + 1, trainStep(x.tr, string.format("Train with %s (%s) - you're passing by; you last trained at level %d", x.tr.name, zoneName(x.tr.ui), tl)))
+              trainBanner = string.format("New spells are waiting: you'll train with %s (%s) on your way, at step %d.", x.tr.name, zoneName(x.tr.ui), i + 1)
               placed = true
               break
             end
@@ -672,11 +685,21 @@ function Path.Route()
   end
   local _, class = UnitClass("player")
   local _, race = UnitRace("player")
-  return { name = UnitName("player"), class = class, race = race, generated = "path-" .. tostring(d.generated) .. "-" .. tostring(d.lock and d.lock.v or 0),
+  return { name = UnitName("player"), class = class, race = race, banner = trainBanner, generated = "path-" .. tostring(d.generated) .. "-" .. tostring(d.lock and d.lock.v or 0),
            note = "", steps = steps, turnins = turnins, fromPath = true }
 end
 
 -- When every quest planned for the section you're in is done, plan again for what's next.
+-- A plan that hasn't finished after 3 minutes is stuck: let the next one start.
+local function stuckWatch()
+  if busy and Path.started and GetTime() - Path.started > 180 then
+    plog("PLANSTUCK", string.format("%.0f", GetTime() - Path.started))
+    busy = false
+    Path.started = nil
+    RS.Say("The planner took too long and was stopped. Press Refresh on the map to try again (and please send your log).")
+  end
+end
+
 local function sectionWatch()
   local d = db()
   local sg = d.segs and d.segs[1]
@@ -730,7 +753,7 @@ end
 function Path.Init()
   P = RS.Planner
   if not P or not P.Init() then return end
-  C_Timer.NewTicker(15, function() pcall(sectionWatch); pcall(orderWatch) end)
+  C_Timer.NewTicker(15, function() pcall(sectionWatch); pcall(orderWatch); pcall(stuckWatch) end)
   -- Plan once things have settled after login, then whenever you level up.
   C_Timer.After(12, function() Path.Recalc() end)
 end
