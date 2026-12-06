@@ -221,6 +221,13 @@ local function offer(c, s, minQ)
       if from and to then
         local ctx = { L = s.L, fps = s.fps }
         local trip = RS.Travel.Time(from, to, ctx) + RS.Travel.Time(to, from, ctx) + 30
+        -- or on the way here from the last section (e.g. through a city's zeppelin or flight master)
+        local pc = s.path and #s.path > 0 and s.zone ~= c.z and s.pos and CHBYID[s.pos]
+        local prev = pc and pc.x and { pc.x[1], pc.x[2], pc.x[3] }
+        if prev and pc ~= c then
+          local onWay = RS.Travel.Time(prev, to, ctx) + RS.Travel.Time(to, from, ctx) - RS.Travel.Time(prev, from, ctx) + 30
+          if onWay < trip then trip = math.max(30, onWay) end
+        end
         local t = g.t + trip
         if t < math.huge and (g.xp + c.kr * g.t * mobxp(s.L) * XR / c.mob) / t >= rate * 0.9 then
           for _, q in ipairs(g.qs) do qs[#qs + 1] = q end
