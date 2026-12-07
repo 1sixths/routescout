@@ -83,8 +83,48 @@ local function add(kind, amt)
   if nk then d[nk] = d[nk] + 1 end
 end
 
+-- Spell coefficients: for each of your damage spells, average non-crit hit at each spell power
+-- you've had. Two spell powers with enough hits each give the coefficient (damage per point).
+local SCHOOL_IDX = { [1] = 1, [2] = 2, [4] = 3, [8] = 4, [16] = 5, [32] = 6, [64] = 7 }
+local function spellPower(school)
+  local i = SCHOOL_IDX[school]
+  return i and GetSpellBonusDamage and GetSpellBonusDamage(i) or 0
+end
+local function noteSpell(id, name, school, amt, tick)
+  local d = db()
+  d.spells = d.spells or {}
+  local e = d.spells[id]
+  if not e then e = { name = name, tick = tick, n = 0, b = {} }; d.spells[id] = e end
+  e.n = e.n + 1
+  local sp = math.floor(spellPower(school) + .5)
+  local b = e.b[sp]
+  if not b then
+    local cnt = 0
+    for _ in pairs(e.b) do cnt = cnt + 1 end
+    if cnt >= 6 then return end                               -- a few spell power levels is plenty
+    b = { 0, 0 }; e.b[sp] = b
+  end
+  b[1], b[2] = b[1] + amt, b[2] + 1
+end
+
+-- Damage per point of spell power for one spell, if measured (needs 12+ hits at two spell
+-- powers at least 5 apart).
+function G.Coef(e)
+  local best
+  for sp1, b1 in pairs(e.b) do
+    for sp2, b2 in pairs(e.b) do
+      if sp2 - sp1 >= 5 and b1[2] >= 12 and b2[2] >= 12 then
+        local c = (b2[1] / b2[2] - b1[1] / b1[2]) / (sp2 - sp1)
+        local w = math.min(b1[2], b2[2]) * (sp2 - sp1)
+        if not best or w > best[2] then best = { c, w } end
+      end
+    end
+  end
+  if best then return math.max(0, math.min(1.5, best[1])) end
+end
+
 local function onCombatLog()
-  local _, ev, _, src, _, _, _, _, _, _, _, a12, _, a14, a15, _, a17 = CombatLogGetCurrentEventInfo()
+  local _, ev, _, src, _, _, _, _, _, _, _, a12, a13, a14, a15, _, _, a18, _, a20, a21 = CombatLogGetCurrentEventInfo()
   local me = UnitGUID("player")
   if src ~= me then
     local pet = UnitGUID("pet")
@@ -98,12 +138,15 @@ local function onCombatLog()
     if type(a12) == "number" then add("white", a12) end
   elseif ev == "RANGE_DAMAGE" then
     if type(a15) == "number" then add("white", a15) end
-  elseif ev == "SPELL_DAMAGE" then
+  elseif ev == "SPELL_DAMAGE" or ev == "SPELL_PERIODIC_DAMAGE" then
     if type(a15) == "number" then
-      if a14 == 1 then add("phys", a15) else add("magic", a15) end      -- school 1 = physical
+      local tick = ev == "SPELL_PERIODIC_DAMAGE"
+      if a14 == 1 then add("phys", a15) else add(tick and "dot" or "magic", a15) end      -- school 1 = physical
+      -- clean hits only (no crit, no partial resist) for the coefficient
+      if a14 ~= 1 and not a21 and not (type(a18) == "number" and a18 > 0) then
+        noteSpell(a12, a13, a14, a15 + (type(a20) == "number" and a20 or 0), tick)
+      end
     end
-  elseif ev == "SPELL_PERIODIC_DAMAGE" then
-    if type(a15) == "number" then add(a14 == 1 and "phys" or "dot", a15) end
   end
 end
 
@@ -117,6 +160,7 @@ local function endCombat()
     if d.secs > DECAY_SECS then             -- keep it a moving picture of how you play now
       local f = DECAY_SECS / d.secs
       for _, k in ipairs({ "secs", "white", "phys", "magic", "dot", "nWhite", "nPhys", "nMagic", "nDot", "pet" }) do d[k] = d[k] * f end
+      for _, e in pairs(d.spells or {}) do e.n = e.n * f end
     end
   end
   G.cache = {}
@@ -142,7 +186,14 @@ local function learned()
   local physShare = (d.white + d.phys) / tot
   W.dps = (d.nWhite > 0 and 1 or 0) * (1 + (d.phys > 0 and d.phys / math.max(d.white, 1) * .5 or 0))
   -- spells: direct hits ~0.6 damage per SP, ticks ~0.15 (classic coefficients, averaged)
-  W.sp = (d.nMagic / s) * 0.6 + (d.nDot / s) * 0.15
+  W.sp = 0
+  local counted = 0
+  for _, e in pairs(d.spells or {}) do
+    local c = G.Coef(e) or (e.tick and 0.15 or 0.6)       -- measured, or the classic average
+    W.sp = W.sp + (e.n / s) * c
+    counted = counted + e.n
+  end
+  if counted == 0 then W.sp = (d.nMagic / s) * 0.6 + (d.nDot / s) * 0.15 end
   -- crit: 1% more of the damage that can crit (spells crit for +50%, melee +100%)
   local dps = tot / s
   W.crit = physShare * dps * 0.01            -- classic items list crit as +1% per point
@@ -368,7 +419,7 @@ f:SetScript("OnEvent", function(_, ev, a1)
   if ev == "COMBAT_LOG_EVENT_UNFILTERED" then
     if inCombat then onCombatLog() end
   elseif ev == "PLAYER_REGEN_DISABLED" then inCombat, combatStart = true, GetTime()
-  elseif ev == "PLAYER_REGEN_ENABLED" then endCombat(); G.wcache = nil
+  elseif ev == "PLAYER_REGEN_ENABLED" then endCombat(); G.wcache = nil; G.CheckTest(); G.MaybeTip()
   elseif ev == "GET_ITEM_INFO_RECEIVED" then if a1 then itemArrived(a1) end
   elseif ev == "PLAYER_EQUIPMENT_CHANGED" or ev == "PLAYER_LEVEL_UP" then
     G.Reset()
@@ -391,4 +442,160 @@ function G.Report()
     if w[k] and w[k] > 0 then t[#t + 1] = string.format("%s %.2f", k, w[k]) end
   end
   RS.Say("%s", "Weights: " .. table.concat(t, ", "))
+  for _, e in pairs(d.spells or {}) do
+    local c = G.Coef(e)
+    if e.n >= 10 then
+      local tiers = {}
+      for sp, b in pairs(e.b) do tiers[#tiers + 1] = string.format("%d SP: %d hits", sp, b[2]) end
+      RS.Say("%s", string.format("  %s: %s (%s)", e.name or "?", c and string.format("measured %.2f damage per spell power", c) or "not measured yet", table.concat(tiers, ", ")))
+    end
+  end
 end
+
+-- The spell power test: fight a while without your spell power gear, then with it. The two
+-- averages give each spell's real coefficient. It also happens on its own whenever your spell
+-- power changes, this just speeds it up.
+local function spItems()
+  local out = {}
+  for slot = 1, 18 do
+    local link = GetInventoryItemLink("player", slot)
+    local st = link and G.Stats(link)
+    if st and (st.sp or 0) > 0 then out[#out + 1] = link end
+  end
+  return out
+end
+function G.Test()
+  local d = db()
+  local main, mn
+  for _, e in pairs(d.spells or {}) do if not mn or e.n > mn then main, mn = e, e.n end end
+  if not main then return RS.Say("Fight a bit with your spells first, then try again.") end
+  if G.Coef(main) then return RS.Say("%s", string.format("Already measured: %s does %.2f damage per spell power.", main.name or "?", G.Coef(main))) end
+  local items = spItems()
+  if #items == 0 then return RS.Say("You're not wearing any spell power gear yet. When you get some, this test can measure your spells.") end
+  RS.Say("%s", "Spell power test: take off " .. table.concat(items, ", ") .. " and fight normally for ~10-15 minutes, then put it back on and keep going. RouteScout tells you when it has measured " .. (main.name or "your main spell") .. ". (/rscout gear shows progress.)")
+  d.testing = main.name
+end
+function G.CheckTest()
+  local d = db()
+  if not d.testing then return end
+  for _, e in pairs(d.spells or {}) do
+    if e.name == d.testing and G.Coef(e) then
+      RS.Say("%s", string.format("Spell power test done: %s does %.2f damage per spell power. Your upgrade scores now use it.", e.name, G.Coef(e)))
+      d.testing = nil; G.wcache = nil; G.cache = {}
+    end
+  end
+end
+-- A one-time tip once you have spell power gear and a spell that isn't measured.
+function G.MaybeTip()
+  local d = db()
+  if d.tipped or d.testing then return end
+  local main, mn
+  for _, e in pairs(d.spells or {}) do if not mn or e.n > mn then main, mn = e, e.n end end
+  if not main or main.n < 40 or G.Coef(main) or #spItems() == 0 then return end
+  d.tipped = true
+  RS.Say("Tip: RouteScout can measure how much your spell power gear really adds. Type /rscout gear test to see how.")
+end
+
+---------------------------------------------------------------------------
+-- Marks: upgrades in your bags (and on item tooltips), and the best quest reward
+---------------------------------------------------------------------------
+local function arrow(parent, key)
+  local t = rawget(parent, key)
+  if not t then
+    t = parent:CreateTexture(nil, "OVERLAY", nil, 7)
+    t:SetTexture("Interface\\Buttons\\UI-MicroStream-Green")      -- green up arrow
+    t:SetSize(14, 14); t:SetPoint("TOPLEFT", 1, -1)
+    parent[key] = t
+  end
+  return t
+end
+
+local function bagLink(bag, slot)
+  if C_Container and C_Container.GetContainerItemLink then return C_Container.GetContainerItemLink(bag, slot) end
+  return GetContainerItemLink and GetContainerItemLink(bag, slot)
+end
+
+function G.MarkBags()
+  for i = 1, (NUM_CONTAINER_FRAMES or 13) do
+    local fr = _G["ContainerFrame" .. i]
+    if fr and fr:IsShown() then
+      local bag = fr:GetID()
+      local name = fr:GetName()
+      for k = 1, (rawget(fr, "size") or 36) do
+        local btn = _G[name .. "Item" .. k]
+        if btn then
+          local link = G.Opt("bags") and bagLink(bag, btn:GetID())
+          local up = link and G.IsGoodUpgrade(link)
+          local a = arrow(btn, "rsUp")
+          if up then a:Show() else a:Hide() end
+        end
+      end
+    end
+  end
+end
+
+-- item tooltips: "Upgrade: +12% over your <item>"
+local function tipLine(tt)
+  if not G.Opt("bags") then return end
+  local _, link = tt:GetItem()
+  if not link then return end
+  local gain, frac, slot, _, cur = G.Upgrade(link)
+  if not gain then return end
+  local curLink = slot and GetInventoryItemLink("player", slot)
+  if curLink and link == curLink then return end
+  if frac >= G.MIN_GAIN and gain >= G.MIN_ABS then
+    tt:AddLine(string.format("RouteScout: upgrade, +%d%% over %s", math.floor(frac * 100 + .5), curLink or "an empty slot"), .3, 1, .3)
+  elseif gain < 0 then
+    tt:AddLine(string.format("RouteScout: %d%% worse than %s", math.floor(-frac * 100 + .5), curLink or "what you wear"), .6, .6, .6)
+  end
+end
+
+-- quest rewards: mark the best upgrade among the choices; if none, the one that sells for most
+local function markRewards()
+  local n = GetNumQuestChoices and GetNumQuestChoices() or 0
+  for i = 1, 10 do
+    local b = _G["QuestInfoRewardsFrameQuestInfoItem" .. i] or _G["QuestRewardItem" .. i]
+    if b and rawget(b, "rsUp") then b.rsUp:Hide() end
+    if b and rawget(b, "rsGold") then b.rsGold:Hide() end
+  end
+  if not G.Opt("quest") or n < 1 then return end
+  local best, bestGain, gold, goldV, pending = nil, 0, nil, -1, false
+  for i = 1, n do
+    local link = GetQuestItemLink("choice", i)
+    if not link then pending = true
+    else
+      local ok, gain, frac = G.IsGoodUpgrade(link)
+      if ok and frac > bestGain then best, bestGain = i, frac end
+      local price = select(11, GetItemInfo(link)) or 0
+      if price > goldV then gold, goldV = i, price end
+    end
+  end
+  if pending then C_Timer.After(0.3, markRewards) return end
+  local function btn(i) return _G["QuestInfoRewardsFrameQuestInfoItem" .. i] or _G["QuestRewardItem" .. i] end
+  if best and btn(best) then
+    arrow(btn(best), "rsUp"):Show()
+    RS.Say("%s", string.format("Best reward for you: %s (+%d%%)", GetQuestItemLink("choice", best), math.floor(bestGain * 100 + .5)))
+  elseif gold and btn(gold) then
+    local b = btn(gold)
+    local t = rawget(b, "rsGold")
+    if not t then t = b:CreateTexture(nil, "OVERLAY", nil, 7); t:SetTexture("Interface\\MoneyFrame\\UI-GoldIcon"); t:SetSize(12, 12); t:SetPoint("TOPLEFT", 2, -2); b.rsGold = t end
+    t:Show()
+    RS.Say("%s", string.format("None of these are upgrades; %s sells for the most.", GetQuestItemLink("choice", gold)))
+  end
+end
+
+local ui = CreateFrame("Frame")
+ui:RegisterEvent("PLAYER_LOGIN"); ui:RegisterEvent("QUEST_COMPLETE"); ui:RegisterEvent("BAG_UPDATE_DELAYED")
+ui:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
+ui:SetScript("OnEvent", function(_, ev)
+  if ev == "PLAYER_LOGIN" then
+    if hooksecurefunc and ContainerFrame_Update then hooksecurefunc("ContainerFrame_Update", function() G.MarkBags() end) end
+    if TooltipDataProcessor and Enum and Enum.TooltipDataType then
+      TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tt) if tt == GameTooltip then tipLine(tt) end end)
+    elseif GameTooltip and GameTooltip.HookScript then pcall(GameTooltip.HookScript, GameTooltip, "OnTooltipSetItem", tipLine) end
+  elseif ev == "QUEST_COMPLETE" then
+    C_Timer.After(0.1, markRewards)
+  else
+    G.MarkBags()
+  end
+end)

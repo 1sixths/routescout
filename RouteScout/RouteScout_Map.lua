@@ -560,20 +560,34 @@ local function build()
   cb:SetSize(24, 24); cb:SetPoint("TOPLEFT", 6, -72)
   local ct = side:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); ct:SetPoint("LEFT", cb, "RIGHT", 2, 0)
   side.easy, side.easyText = cb, ct
-  local gb = CreateFrame("CheckButton", nil, side, "UICheckButtonTemplate")
-  gb:SetSize(24, 24); gb:SetPoint("TOPLEFT", 6, -94)
-  local gt = side:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); gt:SetPoint("LEFT", gb, "RIGHT", 2, 0)
-  gt:SetText("Show gear upgrades on the map")
-  gb:SetChecked(not RS.Gear or RS.Gear.Opt("map"))
-  gb:SetScript("OnClick", function(self) if RS.Gear then RS.Gear.SetOpt("map", self:GetChecked()) end M.Draw() end)
-  gb:SetScript("OnEnter", function(self)
-    GameTooltip:SetOwner(self, "ANCHOR_TOP")
-    GameTooltip:AddLine("Gear upgrades on the map", 1, 1, 1)
-    GameTooltip:AddLine("Sword: weapon upgrades from quest rewards. Shield: armor upgrades. Bag: dungeon boss drops that would be upgrades (not guaranteed).", .9, .9, .9, true)
-    GameTooltip:AddLine("Compared to what you're wearing now. Type /rscout gear to see what it has learned about your damage.", .6, .8, 1, true)
-    GameTooltip:Show()
-  end)
-  gb:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  -- gear upgrade marks: on the map, in your bags (and tooltips), on quest rewards
+  local gl = side:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); gl:SetPoint("TOPLEFT", 10, -100); gl:SetText("Show upgrades:")
+  local TIPS = {
+    map = "On the map: a sword for weapon upgrades and a shield for armor upgrades from quest rewards, a bag for dungeon boss drops that would be upgrades (not guaranteed). Hover a zone to see the items.",
+    bags = "In your bags: a green arrow on items that are upgrades, and a line on item tooltips saying how much better or worse they are.",
+    quest = "When choosing a quest reward: a green arrow on the best upgrade, or a gold coin on the one that sells for most if none are upgrades.",
+  }
+  local x = 92
+  for _, k in ipairs({ { "map", "Map" }, { "bags", "Bags" }, { "quest", "Quest rewards" } }) do
+    local key, text = k[1], k[2]
+    local cbx = CreateFrame("CheckButton", nil, side, "UICheckButtonTemplate")
+    cbx:SetSize(22, 22); cbx:SetPoint("TOPLEFT", x, -94)
+    local lt = side:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); lt:SetPoint("LEFT", cbx, "RIGHT", 0, 0); lt:SetText(text)
+    cbx:SetChecked(not RS.Gear or RS.Gear.Opt(key))
+    cbx:SetScript("OnClick", function(self)
+      if RS.Gear then RS.Gear.SetOpt(key, self:GetChecked()); if key == "bags" then RS.Gear.MarkBags() end end
+      M.Draw()
+    end)
+    cbx:SetScript("OnEnter", function(self)
+      GameTooltip:SetOwner(self, "ANCHOR_TOP")
+      GameTooltip:AddLine(text, 1, 1, 1)
+      GameTooltip:AddLine(TIPS[key], .9, .9, .9, true)
+      GameTooltip:AddLine("Upgrades are judged against what you're wearing, by a model that learns from how you fight. /rscout gear shows what it has learned.", .6, .8, 1, true)
+      GameTooltip:Show()
+    end)
+    cbx:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    x = x + (key == "map" and 56 or 60)
+  end
   local function tip(self)
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
     GameTooltip:AddLine("Stay at or below my level", 1, 1, 1)
