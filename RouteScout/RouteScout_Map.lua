@@ -1,6 +1,7 @@
--- RouteScout path map: level ladder (level at the top, 60 at the bottom), each zone section a box
--- across its level range; green = suggested path, red = your picks. Click a highlighted box to pick
--- it next, click your latest pick again to unpick it.
+-- RouteScout path map, left to right by level. Top row: your route in order (green = suggested,
+-- red = your picks), each box spanning the levels you'll be while doing it. Below: the other zone
+-- parts across their quest levels, Kalimdor and the Eastern Kingdoms in their own bands.
+-- Light boxes are the ones you can switch to now; click one to pick it.
 local RS = _G.RouteScout
 local M = {}
 RS.Map = M
@@ -9,8 +10,9 @@ local fmt = string.format
 local WIN_W, WIN_H, SIDE_W = 1060, 640, 330
 local MAP_W = WIN_W - SIDE_W - 36
 local maximized = false
-local VW = 1000                              -- layout units across (scaled to MAP_W)
-local ROW, TOP = 30, 44
+local LV = 84                                -- pixels per level
+local TOP, ROUTE_H, LANE_H = 22, 46, 30      -- level ruler, route row, other rows
+local L0x                                    -- the level at the map's left edge
 local frame, scroll, content, side
 local boxes, stops, lines, labels, rows = {}, {}, {}, {}, {}
 local layout = {}
@@ -18,7 +20,8 @@ local plan                                   -- last RS.Path result
 
 local GREEN, RED = { .14, .71, .36 }, { .85, .26, .23 }
 
-local function S(v) return v * MAP_W / VW end
+local function S(v) return v end
+local function LX(l) return 40 + (l - L0x) * LV end
 
 ---------------------------------------------------------------------------
 -- Pools
@@ -101,41 +104,79 @@ local function drawCurve(x0, y0, x1, y1, c)
 end
 
 ---------------------------------------------------------------------------
--- Layout: boxes per continent, packed into columns by level range.
+-- Layout: the route on top in order, then the other zone parts packed into rows per continent.
 ---------------------------------------------------------------------------
-local function doLayout(show)
-  layout = {}
-  local sides = { [1] = { 60, 520 }, [0] = { 540, 990 } }
+local BAND_NAMES = { [1] = "Kalimdor", [0] = "Eastern Kingdoms" }
+local bands = {}
+local function doLayout(segs, show, L)
+  layout, bands = {}, {}
+  L0x = math.max(1, L) - 0.5
+  -- route rows: each part sits at the levels you'll be while doing it; a part that's too short
+  -- for its name goes in the next route row down (up to 3), so nothing drifts off its level.
+  local lanes, nl = {}, 0
+  for k, sg in ipairs(segs) do
+    local g = layout[sg.id]
+    if sg.id ~= "grind" then
+      if g and g.route then
+        g.L1 = math.max(g.L1, sg.L1); g.min = g.min + (sg.min or 0)   -- the same part again (split by level): one box
+      else
+        local x = LX(sg.L0)
+        local w = math.max(LX(math.max(sg.L1, sg.L0)) - x, 150)
+        local lane
+        for i = 1, 3 do if (lanes[i] or 0) <= x - 6 then lane = i break end end
+        if not lane then
+          lane = 1
+          for i = 2, 3 do if (lanes[i] or 0) < (lanes[lane] or 0) then lane = i end end
+          x = (lanes[lane] or 0) + 6
+        end
+        lanes[lane] = x + w
+        nl = math.max(nl, lane)
+        layout[sg.id] = { x = x, y = TOP + 6 + (lane - 1) * (ROUTE_H + 4), w = w, h = ROUTE_H, route = k, L0 = sg.L0, L1 = sg.L1, min = sg.min or 0 }
+      end
+    end
+  end
+  local routeH = math.max(nl, 1) * (ROUTE_H + 4)
+  local y = TOP + 6 + routeH + 14
   for _, cont in ipairs({ 1, 0 }) do
     local list = {}
     for _, c in ipairs(RS.Planner.Chunks()) do
-      if c.e[1] == cont and (not show or show[c.id]) then list[#list + 1] = c end
+      local cc = c.e and c.e[1]
+      if cc == cont and not layout[c.id] and c.hi >= L and (not show or show[c.id]) then list[#list + 1] = c end
     end
-    table.sort(list, function(a, b) if a.lo ~= b.lo then return a.lo < b.lo end return a.hi > b.hi end)
-    local cols = {}
-    local function span(c) return math.max(c.hi - c.lo + 1, 1.6) end
-    for _, c in ipairs(list) do
-      local k
-      for i, e in ipairs(cols) do if e <= c.lo - .2 then k = i break end end
-      if not k then k = #cols + 1; cols[k] = 0 end
-      cols[k] = c.lo + span(c)
-      c._col = k
-    end
-    local x0, x1 = sides[cont][1], sides[cont][2]
-    local cw = (x1 - x0) / math.max(#cols, 1)
-    for _, c in ipairs(list) do
-      local x = x0 + (c._col - 1) * cw + 3
-      layout[c.id] = { x = x, y = TOP + (c.lo - 1) * ROW + 2, w = cw - 6, h = span(c) * ROW - 4 }
+    if #list > 0 then
+      table.sort(list, function(a, b) if a.lo ~= b.lo then return a.lo < b.lo end return a.hi > b.hi end)
+      local lanes = {}
+      for _, c in ipairs(list) do
+        local x = LX(math.max(c.lo, L0x + .5) - .5) + 2
+        local w = math.max(LX(c.hi + .5) - LX(math.max(c.lo, L0x + .5) - .5) - 4, 110)
+        local k
+        for i, e in ipairs(lanes) do if e <= x - 4 then k = i break end end
+        if not k then k = #lanes + 1 end
+        lanes[k] = x + w
+        layout[c.id] = { x = x, y = y + 14 + (k - 1) * LANE_H, w = w, h = LANE_H - 4 }
+      end
+      bands[#bands + 1] = { name = BAND_NAMES[cont], y = y }
+      y = y + 14 + #lanes * LANE_H + 10
     end
   end
+  return y
 end
 
+function M._layout() return layout, bands end
 local function stopPoint(seg)
   local b = layout[seg.id]
   if not b then return nil end
-  local y = TOP + (seg.L0 - 1) * ROW + ROW * .6
-  y = math.min(math.max(y, b.y + 10), b.y + b.h - 10)
-  return b.x + b.w / 2, y
+  return b.x + 10, b.y + b.h / 2
+end
+
+-- Shorter names for narrow boxes: "Stonetalon Mountains part 1" -> "Stonetalon 1".
+local function shortName(name, w)
+  if #name * 6 <= w - 10 then return name end
+  local n = name:gsub("^Dungeon: ", "D: "):gsub("^The ", ""):gsub(" part (%d)", " %1")
+  if #n * 6 <= w - 10 then return n end
+  n = n:gsub(" Mountains", ""):gsub(" Glades", ""):gsub(" Forest", ""):gsub(" Highlands", ""):gsub(" Foothills", "")
+       :gsub(" Marsh", ""):gsub(" Hills", ""):gsub(" Lands", ""):gsub(" Mountain", ""):gsub("^Hillsbrad", "Hillsbrad")
+  return n
 end
 
 ---------------------------------------------------------------------------
@@ -148,34 +189,33 @@ function M.Draw()
   local L = UnitLevel("player")
   local opt, onPick, onSug = {}, {}, {}
   for _, r in ipairs(res and res.rows or {}) do opt[r.o.c.id] = r end
+  for _, r in ipairs(res and res.rows2 or {}) do opt[r.o.c.id] = opt[r.o.c.id] or r end
   for _, sg in ipairs(segs) do if sg.pick then onPick[sg.id] = true else onSug[sg.id] = true end end
   local showAll = not (RouteScoutDB.settings and RouteScoutDB.settings.mapPathOnly)
   local show
-  if not showAll then show = {}; for k in pairs(opt) do show[k] = true end; for k in pairs(onPick) do show[k] = true end; for k in pairs(onSug) do show[k] = true end end
-  doLayout(show)
-  content:SetSize(MAP_W, S(TOP + 61 * ROW))
-  -- level lines
-  for i, fs in ipairs(labels) do fs:Hide() end
+  if not showAll then show = {}; for k in pairs(opt) do show[k] = true end end
+  local H = doLayout(segs, show, L)
+  local W = LX(60.5) + 20
+  content:SetSize(math.max(W, MAP_W), math.max(H, WIN_H - 60))
+  if frame.hbar then frame.hbar:SetMinMaxValues(0, math.max(1, math.max(W, MAP_W) - MAP_W)) end
+  -- level ruler
+  for _, fs in ipairs(labels) do fs:Hide() end
   local li = 0
-  local function label(text, y, r, g, b)
+  local function label(text, x, y, r, g, b)
     li = li + 1
     local fs = labels[li]
     if not fs then fs = content:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall"); labels[li] = fs end
-    fs:ClearAllPoints(); fs:SetPoint("TOPLEFT", content, "TOPLEFT", 4, -S(y) + 6)
+    fs:ClearAllPoints(); fs:SetPoint("TOPLEFT", content, "TOPLEFT", x, -y)
     fs:SetText(text); fs:SetTextColor(r or .6, g or .65, b or .65); fs:Show()
   end
   for _, l in ipairs(lines) do l:Hide() end
   lineN = 0
-  for lv = 1, 60, 1 do
-    if lv == 1 or lv % 5 == 0 then
-      local y = TOP + (lv - 1) * ROW
-      label("L" .. lv, y)
-      drawLine(44, y, VW - 6, y, { .3, .38, .4 }, 1)
-    end
+  for lv = math.ceil(L0x), 60 do
+    local x = LX(lv - .5)
+    drawLine(x, TOP, x, H, { .16, .24, .26 }, 1)
+    label(lv == L and ("you " .. lv) or tostring(lv), LX(lv) - 8, 6, lv == L and RED[1] or nil, lv == L and RED[2] or nil, lv == L and RED[3] or nil)
   end
-  local yL = TOP + (L - 1) * ROW
-  drawLine(44, yL, VW - 6, yL, RED, 2)
-  label("you L" .. L, yL - 14, RED[1], RED[2], RED[3])
+  for _, bd in ipairs(bands) do label(bd.name, 8, bd.y) end
   -- boxes
   local i = 0
   for _, b in ipairs(boxes) do b:Hide() end
@@ -186,42 +226,49 @@ function M.Draw()
       local b = getBox(i)
       b.id = c.id
       b:ClearAllPoints()
-      b:SetPoint("TOPLEFT", content, "TOPLEFT", S(g.x), -S(g.y))
-      b:SetSize(S(g.w), S(g.h))
+      b:SetPoint("TOPLEFT", content, "TOPLEFT", g.x, -g.y)
+      b:SetSize(g.w, g.h)
       local isOpt = opt[c.id] ~= nil
-      if onPick[c.id] then b.bg:SetColorTexture(.42, .2, .2, .9)
+      if g.route and onPick[c.id] then b.bg:SetColorTexture(.42, .2, .2, .95)
+      elseif g.route then b.bg:SetColorTexture(.13, .32, .22, .95)
       elseif isOpt then b.bg:SetColorTexture(.92, .89, .82, .95)
-      else b.bg:SetColorTexture(.2, .27, .29, onSug[c.id] and .95 or .55) end
-      local isNow = segs[1] and segs[1].id == c.id
+      else b.bg:SetColorTexture(.2, .27, .29, .55) end
+      local isNow = g.route == 1
       b.now:SetShown(isNow and true or false)
       if isNow then setEdge(b, 1, .82, 0, 3)
-      elseif onPick[c.id] then setEdge(b, RED[1], RED[2], RED[3], 2)
-      elseif onSug[c.id] then setEdge(b, GREEN[1], GREEN[2], GREEN[3], 2)
+      elseif g.route and onPick[c.id] then setEdge(b, RED[1], RED[2], RED[3], 2)
+      elseif g.route then setEdge(b, GREEN[1], GREEN[2], GREEN[3], 2)
       elseif isOpt then setEdge(b, .1, .1, .1, 1)
       else setEdge(b, .3, .38, .4, 1) end
-      b.name:SetText(c.label or c.name); b.name:SetWidth(S(g.w) - 8); b.name:SetWordWrap(false)
-      b.lv:SetText("")
-      if isOpt then b.name:SetTextColor(.1, .1, .1); b.lv:SetTextColor(.25, .25, .25)
-      else b.name:SetTextColor(.75, .8, .8); b.lv:SetTextColor(.6, .65, .65) end
+      local nameW = g.w - (isNow and 40 or 8) - (g.route and 18 or 0)
+      b.name:ClearAllPoints(); b.name:SetPoint("TOPLEFT", g.route and 22 or 5, g.route and -6 or -7)
+      b.name:SetText(shortName(c.label or c.name, nameW)); b.name:SetWidth(nameW); b.name:SetWordWrap(false)
+      if g.route then
+        b.lv:SetText(g.L1 > g.L0 and fmt("L%d-%d, %d min", g.L0, g.L1, math.floor(g.min + .5)) or fmt("L%d, %d min", g.L0, math.floor(g.min + .5)))
+      else
+        b.lv:SetText("")
+      end
+      if isOpt and not g.route then b.name:SetTextColor(.1, .1, .1); b.lv:SetTextColor(.25, .25, .25)
+      else b.name:SetTextColor(.85, .9, .9); b.lv:SetTextColor(.7, .75, .75) end
       b:Show()
     end
   end
-  -- path: numbered stops joined by curves
+  -- route: numbered stops joined left to right
   for _, s in ipairs(stops) do s:Hide() end
   local pts = {}
+  local seen = {}
   for _, sg in ipairs(segs) do
-    if sg.id ~= "grind" then
-      local x, y = stopPoint(sg)
-      if x then pts[#pts + 1] = { x = x, y = y, pick = sg.pick } end
-    end
+    local g = layout[sg.id]
+    if g and g.route and not seen[sg.id] then seen[sg.id] = true; pts[#pts + 1] = { g = g, pick = sg.pick } end
   end
   for k = 2, #pts do
-    local a, b = pts[k - 1], pts[k]
-    drawCurve(a.x, a.y + 9, b.x, b.y - 9, b.pick and RED or GREEN)
+    local a, b = pts[k - 1].g, pts[k].g
+    -- joined when side by side in the same row; otherwise the numbers carry the order
+    if a.y == b.y and b.x - (a.x + a.w) < 60 then drawLine(a.x + a.w, a.y + a.h / 2, b.x, b.y + b.h / 2, pts[k].pick and RED or GREEN, 3) end
   end
   for k, p in ipairs(pts) do
     local s = getStop(k)
-    s:ClearAllPoints(); s:SetPoint("CENTER", content, "TOPLEFT", S(p.x), -S(p.y))
+    s:ClearAllPoints(); s:SetPoint("CENTER", content, "TOPLEFT", p.g.x + 11, -(p.g.y + p.g.h / 2))
     s.t:SetVertexColor(unpack(p.pick and RED or GREEN))
     s.n:SetText(k); s:Show()
   end
@@ -448,12 +495,34 @@ local function build()
   frame.title:SetPoint("TOP", 0, -6); frame.title:SetText("RouteScout - your road to 60")
   tinsert(UISpecialFrames, "RouteScoutMapFrame")
 
-  scroll = CreateFrame("ScrollFrame", nil, frame, "UIPanelScrollFrameTemplate")
+  scroll = CreateFrame("ScrollFrame", nil, frame)
   scroll:SetPoint("TOPLEFT", 12, -30)
-  scroll:SetSize(MAP_W, WIN_H - 44)
+  scroll:SetSize(MAP_W, WIN_H - 60)
   content = CreateFrame("Frame", nil, scroll)
   content:SetSize(MAP_W, 1000)
   scroll:SetScrollChild(content)
+  scroll:EnableMouseWheel(true)
+  local function clamp(v, max) return math.max(0, math.min(v, math.max(0, max))) end
+  scroll:SetScript("OnMouseWheel", function(self, delta)
+    if IsShiftKeyDown and IsShiftKeyDown() then
+      self:SetVerticalScroll(clamp(self:GetVerticalScroll() - delta * 40, content:GetHeight() - self:GetHeight()))
+    else
+      local v = clamp(self:GetHorizontalScroll() - delta * LV, content:GetWidth() - self:GetWidth())
+      self:SetHorizontalScroll(v)
+      if frame.hbar then frame.hbar:SetValue(v) end
+    end
+  end)
+  -- a sideways scroll bar under the map (drag it, or use the mouse wheel)
+  local ok, hb = pcall(CreateFrame, "Slider", nil, frame, "OptionsSliderTemplate")
+  if ok and hb then
+    hb:SetPoint("BOTTOMLEFT", 16, 10); hb:SetSize(MAP_W - 8, 14); hb:SetOrientation("HORIZONTAL")
+    hb:SetMinMaxValues(0, 1); hb:SetValueStep(1); hb:SetValue(0)
+    for _, k in ipairs({ "Low", "High", "Text" }) do local r = rawget(hb, k); if type(r) == "table" and r.Hide then r:Hide() end end
+    hb:SetScript("OnValueChanged", function(_, v) scroll:SetHorizontalScroll(v) end)
+    frame.hbar = hb
+  end
+  local hint = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  hint:SetPoint("TOPLEFT", 16, -16); hint:SetText("Mouse wheel: scroll by level  -  Shift + wheel: up/down")
   local bg = content:CreateTexture(nil, "BACKGROUND"); bg:SetAllPoints(); bg:SetColorTexture(.07, .14, .16, 1)
 
   side = CreateFrame("Frame", nil, frame)
@@ -523,11 +592,11 @@ local function build()
   button("Reset plan", 10, 8, "Start over: clear your picks, forget the old plan, and plan fresh from where you are.", function()
     RS.Path.Reset(); replan(); M.ComputeComfort() end)
   local po = CreateFrame("Button", nil, side, "UIPanelButtonTemplate")
-  po:SetSize(130, 24); po:SetPoint("BOTTOMLEFT", 148, 8); po:SetText(RouteScoutDB.settings and RouteScoutDB.settings.mapPathOnly and "Show all zones" or "Path only")
+  po:SetSize(130, 24); po:SetPoint("BOTTOMLEFT", 148, 8); po:SetText(RouteScoutDB.settings and RouteScoutDB.settings.mapPathOnly and "Show all zones" or "Hide other zones")
   po:SetScript("OnClick", function()
     RouteScoutDB.settings = RouteScoutDB.settings or {}
     RouteScoutDB.settings.mapPathOnly = not RouteScoutDB.settings.mapPathOnly
-    po:SetText(RouteScoutDB.settings.mapPathOnly and "Show all zones" or "Path only")
+    po:SetText(RouteScoutDB.settings.mapPathOnly and "Show all zones" or "Hide other zones")
     M.Draw()
   end)
   frame:SetScript("OnShow", function() M.Draw() end)
@@ -547,7 +616,8 @@ function M.SetMaximized(on)
   MAP_W = WIN_W - SIDE_W - 36
   frame:ClearAllPoints(); frame:SetPoint("CENTER")
   frame:SetSize(WIN_W, WIN_H)
-  scroll:SetSize(MAP_W, WIN_H - 44)
+  scroll:SetSize(MAP_W, WIN_H - 60)
+  if frame.hbar then frame.hbar:SetSize(MAP_W - 8, 14) end
   side:SetSize(SIDE_W, WIN_H - 40)
   M.Draw()
 end
@@ -566,9 +636,8 @@ function M.Toggle(show)
     frame:Show()
     if not RS.Path.last then replan() else M.Draw() end
     if not M.comfortTotals then M.ComputeComfort() end
-    -- scroll so your level is in view
-    local y = S(TOP + (UnitLevel("player") - 1) * ROW) - 120
-    C_Timer.After(0, function() if scroll.SetVerticalScroll then scroll:SetVerticalScroll(math.max(0, y)) end end)
+    -- start at the left (your level), top
+    C_Timer.After(0, function() scroll:SetHorizontalScroll(0); scroll:SetVerticalScroll(0); if frame.hbar then frame.hbar:SetValue(0) end end)
   else frame:Hide() end
 end
 
