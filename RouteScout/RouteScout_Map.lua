@@ -318,16 +318,14 @@ function M.DrawSide()
     end
   end
   local tot = M.comfortTotals
-  for _, k in ipairs(RS.Planner.ORDER) do
-    local btn = side.comfort[k]
-    local lbl = RS.Planner.COMFORTS[k].label
-    if tot and tot[k] and k ~= RS.Planner.Comfort() then
-      local d = (tot[k] - tot[RS.Planner.Comfort()]) / 3600
-      lbl = lbl .. (math.abs(d) < 1 and " =" or fmt(" %+.0fh", d))
-    end
-    btn:SetText(lbl)
-    if k == RS.Planner.Comfort() then btn:LockHighlight() else btn:UnlockHighlight() end
+  local easy = RS.Planner.Comfort() == "easier"
+  side.easy:SetChecked(easy)
+  local lbl = "Stay at or below my level"
+  if tot and tot.easier and tot.medium then
+    local d = (tot.easier - tot.medium) / 3600
+    lbl = lbl .. (math.abs(d) < 0.5 and "  (about the same time)" or fmt("  (%+.0fh total)", d))
   end
+  side.easyText:SetText(lbl)
 end
 
 ---------------------------------------------------------------------------
@@ -462,15 +460,38 @@ local function build()
   side:SetPoint("TOPRIGHT", -8, -28); side:SetSize(SIDE_W, WIN_H - 40)
   side.sub = side:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); side.sub:SetPoint("TOPLEFT", 10, -4)
   side.total = side:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge"); side.total:SetPoint("TOPLEFT", 10, -20)
-  side.comfort = {}
-  local cl = side:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); cl:SetPoint("TOPLEFT", 10, -62)
-  cl:SetText("Quest difficulty you're comfortable with:")
-  for k, key in ipairs(RS.Planner.ORDER) do
-    local b = CreateFrame("Button", nil, side, "UIPanelButtonTemplate")
-    b:SetSize(88, 24); b:SetPoint("TOPLEFT", 10 + (k - 1) * 92, -78)
-    b:SetScript("OnClick", function() RS.Planner.SetComfort(key); RS.Path.DB().sugg = nil; replan(); M.ComputeComfort() end)
-    side.comfort[key] = b
+  -- Difficulty: one checkbox. Changing it replans the route, so it asks first.
+  local cb = CreateFrame("CheckButton", nil, side, "UICheckButtonTemplate")
+  cb:SetSize(24, 24); cb:SetPoint("TOPLEFT", 6, -72)
+  local ct = side:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); ct:SetPoint("LEFT", cb, "RIGHT", 2, 0)
+  side.easy, side.easyText = cb, ct
+  local function tip(self)
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:AddLine("Stay at or below my level", 1, 1, 1)
+    GameTooltip:AddLine("Favors zone parts whose quests and mobs are at or a little below your level, so you've out-leveled things before you do them. Fights are easier; leveling takes a bit longer.", .9, .9, .9, true)
+    GameTooltip:AddLine("A good zone part isn't skipped over one quest that's a little above you.", .9, .9, .9, true)
+    GameTooltip:AddLine("Unchecked: the fastest route (quests up to ~2-3 levels above you).", .6, .8, 1, true)
+    GameTooltip:AddLine("Changing this replans your route.", 1, .82, 0, true)
+    GameTooltip:Show()
   end
+  cb:SetScript("OnEnter", tip); cb:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  local function apply(k) RS.Planner.SetComfort(k); RS.Path.DB().sugg = nil; replan(); M.ComputeComfort() end
+  if StaticPopupDialogs then
+    StaticPopupDialogs["ROUTESCOUT_COMFORT"] = {
+      text = "%s\n\nThis replans your route. Continue?", button1 = YES or "Yes", button2 = NO or "No",
+      OnAccept = function(self, k) apply(k) end, OnCancel = function() M.DrawSide() end,
+      timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+    }
+  end
+  cb:SetScript("OnClick", function(self)
+    local k = self:GetChecked() and "easier" or "medium"
+    self:SetChecked(RS.Planner.Comfort() == "easier")        -- stays as it was until you confirm
+    local msg = k == "easier" and "Stay at or below your level?" or "Go back to the fastest route?"
+    if StaticPopup_Show and StaticPopupDialogs and StaticPopupDialogs.ROUTESCOUT_COMFORT then
+      local dlg = StaticPopup_Show("ROUTESCOUT_COMFORT", msg)
+      if dlg then dlg.data = k else apply(k) end
+    else apply(k) end
+  end)
   local function button(text, x, y, tip, fn)
     local b = CreateFrame("Button", nil, side, "UIPanelButtonTemplate")
     b:SetSize(130, 24); b:SetPoint("BOTTOMLEFT", x, y); b:SetText(text)

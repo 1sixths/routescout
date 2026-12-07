@@ -7,14 +7,19 @@ RS.Planner = P
 local W                                   -- RouteScoutWorld
 local CH, TI, FPI, FPZ, CHBYID = {}, {}, {}, {}, {}
 local XPN, PRM
+-- Normal: the best XP/hour (quests and mobs up to ~2-3 levels above you).
+-- "Stay at or below my level": mobs at or below your level; one quest a little above is still
+-- taken when it's part of a good zone part ("stretch"), it just doesn't steer the plan.
 local COMFORTS = {
-  harder = { mob = 3, early = 3, label = "Harder" },
-  medium = { mob = 2, early = 2, label = "Medium" },
-  easier = { mob = 0, early = 0, label = "Easier" },
+  medium = { mob = 2, early = 2, label = "Normal" },
+  easier = { mob = 0, early = 0, label = "At or below my level" },
 }
 P.COMFORTS = COMFORTS
-P.ORDER = { "harder", "medium", "easier" }
+P.ORDER = { "medium", "easier" }
 local COMF = "medium"
+-- A background run (the time each setting costs) uses its own setting, never yours.
+local CO_COMF = setmetatable({}, { __mode = "k" })
+local function curComf() local co = coroutine.running(); return (co and CO_COMF[co]) or COMF end
 local START_ZONES = { [85] = true, [14] = true, [215] = true, [12] = true, [1] = true, [141] = true }
 local HOME = 85
 local TIE = 10                            -- minutes: closer than this is within the search's wobble
@@ -188,7 +193,7 @@ end
 -- that you can pick up, and whose mobs suit your comfort setting (a little over = "stretch").
 ---------------------------------------------------------------------------
 local function offer(c, s, minQ)
-  local C = COMFORTS[COMF]
+  local C = COMFORTS[curComf()] or COMFORTS.medium
   local La = s.L + 1
   local secs, qx, qs, ok, stretch = 0, 0, {}, {}, {}
   local elites, trips, tripList, extras = {}, {}, {}, {}
@@ -595,6 +600,7 @@ function P.Init()
   end
   local settings = RouteScoutDB and RouteScoutDB.settings
   COMF = settings and settings.comfort or "medium"
+  if not COMFORTS[COMF] then COMF = "medium"; if settings then settings.comfort = "medium" end end
   DUNG = settings and settings.dungeons or "suggest"
   GROUP = settings and settings.group or "include"
   BUY = settings and settings.buy or "yes"
@@ -946,9 +952,12 @@ end
 
 -- What each comfort setting costs from state s (hours vs the current one).
 function P.ComfortTotals(s)
-  local keep, out = COMF, {}
-  for _, k in ipairs(P.ORDER) do COMF = k; out[k] = complete(s, 6, 5).t end
-  COMF = keep
+  local out, co = {}, coroutine.running()
+  for _, k in ipairs(P.ORDER) do
+    if co then CO_COMF[co] = k end
+    out[k] = complete(s, 6, 5).t
+  end
+  if co then CO_COMF[co] = nil end
   return out
 end
 

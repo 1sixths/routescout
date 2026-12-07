@@ -266,6 +266,8 @@ function Path.Route()
     end
     if all then ready[q] = true end
   end
+  local readyAll = {}
+  for q in pairs(ready) do readyAll[q] = true end
   -- turn-in places for finished quests the planned sections don't cover (old zones, cities)
   do
     local W0 = _G.RouteScoutWorld
@@ -302,7 +304,7 @@ function Path.Route()
     if pm and RS.Solve then local px, py = pm:GetXY(); me = RS.Solve.World(map, px * 100, py * 100) end
   end
   local prevEnd, prevZone, trainPlanned
-  local handedAt = {}
+  local townN = 0
   -- Quests coming up that need bought items (crafted goods from the auction house, or a bank alt).
   local function needsFor(q)
     local list = P.BuyItems and P.BuyItems(q)
@@ -508,7 +510,7 @@ function Path.Route()
               for i, cd in ipairs(stops) do local tt = TT(cur, cd.tw) if not bt or tt < bt then bi, bt = i, tt end end
               local best = table.remove(stops, bi)
               local zn = townName(best.inn)
-              for _, a in ipairs(best.list) do if a.q and a.q > 0 then ready[a.q] = nil; handedAt[a.q] = #steps + 1 end end
+              for _, a in ipairs(best.list) do if a.q and a.q > 0 then ready[a.q] = nil end end
               local town = RS.Solve.Section({}, {}, { extra = best.list, log = {}, L = seg.L0, start = cur, finish = dest, pre = function() return nil end,
                 travel = function(a, b, h) return RS.Travel.Time(a, b, { L = seg.L0, fps = fps, hearth = h, t = h and math.huge or 0 }) end,
                 done = function() return false end })
@@ -516,10 +518,11 @@ function Path.Route()
               if best.train then what[#what + 1] = "train" end
               if #best.list > (best.train and 1 or 0) then what[#what + 1] = "hand in finished quests" end
               local here = bt < 20
-              steps[#steps + 1] = { map = best.inn.ui, zone = zn, x = best.inn.x, y = best.inn.y, t = t, level = seg.L0, segment = seg.id, actions = {
+              townN = townN + 1
+              steps[#steps + 1] = { townNote = townN, map = best.inn.ui, zone = zn, x = best.inn.x, y = best.inn.y, t = t, level = seg.L0, segment = seg.id, actions = {
                 { k = "note", q = 0, quest = "", text = here and string.format("Before heading to %s, while you're in %s: %s", c.label or c.name, zn, table.concat(what, " and "))
                   or string.format("On the way to %s: stop in %s (~%d min) - %s", c.label or c.name, zn, math.floor((best.detour + 30 * #best.list) / 60 + .5), table.concat(what, " and ")) } } }
-              for _, st in ipairs(town or {}) do st.zone = zn; st.t = t; st.level = seg.L0; st.segment = seg.id; st.townStop = true; steps[#steps + 1] = st end
+              for _, st in ipairs(town or {}) do st.townStop = townN; st.zone = zn; st.t = t; st.level = seg.L0; st.segment = seg.id; steps[#steps + 1] = st end
               cur = best.tw
             end
             if cur ~= from then prevEnd = cur end
@@ -767,22 +770,52 @@ function Path.Route()
     end
   end
   local trainBanner
-  -- Time to train? New spell ranks come every 2 levels. Train where the route passes one of your
-  -- a quest handed in at a town stop isn't handed in again later in the route
+  -- Finished quests whose turn-in is right where you're standing (~200 yards, a few seconds away): hand them in
+  -- first, whatever their level; it's free XP.
+  if me then
+    local acts = {}
+    for q in pairs(readyAll) do
+      local ti = turnins[q]
+      local w = ti and RS.Solve.World(ti.map, ti.x, ti.y)
+      if w and w[1] == me[1] and math.sqrt((w[2] - me[2]) ^ 2 + (w[3] - me[3]) ^ 2) <= 200 then
+        acts[#acts + 1] = { k = "turnin", q = q, quest = ti.quest, map = ti.map, x = ti.x, y = ti.y,
+          text = string.format("Turn in '%s'%s (already done, right here)", ti.quest or "?", (ti.npc or "") ~= "" and (" to " .. ti.npc) or "") }
+      end
+    end
+    if #acts > 0 then
+      table.sort(acts, function(a, b) return a.q < b.q end)
+      local f = steps[1]
+      table.insert(steps, 1, { map = acts[1].map, x = acts[1].x, y = acts[1].y, zone = f and f.zone or "", t = 0,
+        level = f and f.level or UnitLevel("player"), segment = f and f.segment, actions = acts, freeHandIn = true })
+    end
+  end
+  -- Each quest is handed in once: at a town stop if one is planned for it (those are in travel
+  -- order), otherwise the first time it comes up in the route.
   do
-    local out = {}
-    for i, st in ipairs(steps) do
-      if not st.townStop and st.actions then
+    local seen, out = {}, {}
+    local atTown = {}
+    for _, st in ipairs(steps) do
+      if st.townStop then for _, a in ipairs(st.actions or {}) do if a.k == "turnin" and a.q then atTown[a.q] = true end end end
+    end
+    for _, st in ipairs(steps) do
+      if st.actions then
         local keep = {}
         for _, a in ipairs(st.actions) do
-          if not (a.k == "turnin" and a.q and handedAt[a.q] and handedAt[a.q] < i) then keep[#keep + 1] = a end
+          if a.k == "turnin" and a.q and a.q > 0 then
+            if not seen[a.q] and (st.townStop or st.freeHandIn or not atTown[a.q]) then seen[a.q] = true; keep[#keep + 1] = a end
+          else keep[#keep + 1] = a end
         end
         st.actions = keep
       end
       if not st.actions or #st.actions > 0 then out[#out + 1] = st end
     end
-    steps = out
+    -- a town stop whose hand-ins all happen earlier anyway isn't a stop any more
+    local live = {}
+    for _, st in ipairs(out) do if st.townStop then live[st.townStop] = true end end
+    steps = {}
+    for _, st in ipairs(out) do if not (st.townNote and not live[st.townNote]) then steps[#steps + 1] = st end end
   end
+  -- Time to train? New spell ranks come every 2 levels. Train where the route passes one of your
   -- class trainers; if it doesn't soon, a detour when you're far enough behind to make it worth it
   -- (4+ levels: up to ~5 min; 6+ levels: whatever it takes).
   do
