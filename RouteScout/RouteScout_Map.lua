@@ -40,6 +40,13 @@ local function getBox(i)
   b.name = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); b.name:SetPoint("TOPLEFT", 5, -4); b.name:SetJustifyH("LEFT")
   b.lv = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); b.lv:SetPoint("TOPLEFT", b.name, "BOTTOMLEFT", 0, -1)
   b.now = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); b.now:SetPoint("TOPRIGHT", -3, -3); b.now:SetText("NOW"); b.now:SetTextColor(1, .82, 0)
+  -- gear upgrade icons (bottom right): weapon, armor, possible dungeon drops, each with a count
+  b.gi = {}
+  for k, tex in ipairs({ "Interface\\Icons\\INV_Sword_04", "Interface\\Icons\\INV_Shield_06", "Interface\\Icons\\INV_Misc_Bag_10" }) do
+    local t = b:CreateTexture(nil, "OVERLAY"); t:SetSize(13, 13); t:SetTexture(tex)
+    local n = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); n:SetPoint("BOTTOMRIGHT", t, "BOTTOMRIGHT", 3, -2)
+    b.gi[k] = { t = t, n = n }
+  end
   b:RegisterForClicks("LeftButtonUp")
   b:SetScript("OnClick", function(self) M.Click(self.id) end)
   b:SetScript("OnEnter", function(self) M.Tip(self) end)
@@ -251,6 +258,16 @@ function M.Draw()
       if isOpt and not g.route then b.name:SetTextColor(.1, .1, .1); b.lv:SetTextColor(.25, .25, .25)
       else b.name:SetTextColor(.85, .9, .9); b.lv:SetTextColor(.7, .75, .75) end
       b:Show()
+      local gr = RS.Gear and RS.Gear.Opt("map") and RS.Gear.ForChunk(c)
+      local x = -3
+      for k = 3, 1, -1 do
+        local ic, v = b.gi[k], gr and ((k == 1 and gr.weap) or (k == 2 and gr.armor) or gr.drops) or 0
+        if v > 0 then
+          ic.t:ClearAllPoints(); ic.t:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", x, 3); ic.t:Show()
+          ic.n:SetText(v > 1 and v or ""); ic.n:Show()
+          x = x - 17
+        else ic.t:Hide(); ic.n:Hide() end
+      end
     end
   end
   -- route: numbered stops joined left to right
@@ -311,7 +328,7 @@ function M.DrawSide()
   -- switch to. "Next": what comes after it; your pick there is locked until you change it, and
   -- the suggestion is marked so you can see when it differs.
   local picks = RS.Path.Picks()
-  local y = -118
+  local y = -124
   local fw = SIDE_W - 24
   local nowId
   local function header(i, text)
@@ -392,6 +409,15 @@ function M.Tip(b)
   GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
   GameTooltip:AddLine(c.label or c.name)
   GameTooltip:AddLine(fmt("Quests here are for about levels %d-%d", c.lo, c.hi), .7, .7, .7)
+  local gr = RS.Gear and RS.Gear.Opt("map") and RS.Gear.ForChunk(c)
+  if gr and #gr.list > 0 then
+    GameTooltip:AddLine("Gear upgrades for you here:", .4, .9, 1)
+    table.sort(gr.list, function(a, b) return (a.drop and 1 or 0) < (b.drop and 1 or 0) end)
+    for i, it in ipairs(gr.list) do
+      if i > 8 then GameTooltip:AddLine(fmt("  ...and %d more", #gr.list - 8), .7, .7, .7) break end
+      GameTooltip:AddLine(fmt("  %s  +%d%%  %s", it.link, math.floor(it.gain * 100 + .5), it.drop and ("(may drop from " .. it.src .. ")") or ("(" .. it.src .. ")")), .9, .9, .9)
+    end
+  end
   if c.dungeon then
     GameTooltip:AddLine(fmt("Dungeon: about 90 min including finding a group, plus picking up and handing in its %d quests.", #c.d.q), .8, .8, .8, true)
   end
@@ -534,6 +560,20 @@ local function build()
   cb:SetSize(24, 24); cb:SetPoint("TOPLEFT", 6, -72)
   local ct = side:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); ct:SetPoint("LEFT", cb, "RIGHT", 2, 0)
   side.easy, side.easyText = cb, ct
+  local gb = CreateFrame("CheckButton", nil, side, "UICheckButtonTemplate")
+  gb:SetSize(24, 24); gb:SetPoint("TOPLEFT", 6, -94)
+  local gt = side:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); gt:SetPoint("LEFT", gb, "RIGHT", 2, 0)
+  gt:SetText("Show gear upgrades on the map")
+  gb:SetChecked(not RS.Gear or RS.Gear.Opt("map"))
+  gb:SetScript("OnClick", function(self) if RS.Gear then RS.Gear.SetOpt("map", self:GetChecked()) end M.Draw() end)
+  gb:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:AddLine("Gear upgrades on the map", 1, 1, 1)
+    GameTooltip:AddLine("Sword: weapon upgrades from quest rewards. Shield: armor upgrades. Bag: dungeon boss drops that would be upgrades (not guaranteed).", .9, .9, .9, true)
+    GameTooltip:AddLine("Compared to what you're wearing now. Type /rscout gear to see what it has learned about your damage.", .6, .8, 1, true)
+    GameTooltip:Show()
+  end)
+  gb:SetScript("OnLeave", function() GameTooltip:Hide() end)
   local function tip(self)
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
     GameTooltip:AddLine("Stay at or below my level", 1, 1, 1)
@@ -600,6 +640,14 @@ local function build()
     M.Draw()
   end)
   frame:SetScript("OnShow", function() M.Draw() end)
+  if RS.Gear then
+    local queued
+    RS.Gear.OnChange = function()
+      if queued or not frame:IsShown() then return end
+      queued = true
+      C_Timer.After(0.5, function() queued = false; M.Draw() end)
+    end
+  end
   local mx = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
   mx:SetSize(80, 18); mx:SetPoint("TOPRIGHT", -28, -2); mx:SetText("Maximize")
   mx:SetScript("OnClick", function() M.SetMaximized(not maximized); mx:SetText(maximized and "Restore" or "Maximize") end)
