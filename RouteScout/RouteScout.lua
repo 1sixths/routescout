@@ -13,7 +13,7 @@ local ADDON = ...
 local RS = {}
 _G.RouteScout = RS
 
-local VERSION = "0.8.3"
+local VERSION = "0.8.4"
 RS.VERSION = VERSION
 local SAMPLE_EVERY = 2          -- seconds between activity samples
 local MAX_SAMPLES = 150000      -- per session safety cap (~83 hours)
@@ -865,6 +865,17 @@ end
 H.PLAYER_LOGOUT = function()
   if S then S.stop = date("%Y-%m-%d %H:%M:%S"); S.minutes = floor((GetTime() - S.t0) / 60) end
 end
+
+-- "RouteScout has been blocked from an action": record which function, so it can be fixed.
+local function blocked(kind)
+  return function(addon, func)
+    if addon ~= "RouteScout" then return end
+    log("BLOCKED", kind, tostring(func), InCombatLockdown and tostring(InCombatLockdown()) or "")
+    recordError(kind, tostring(func) .. "\n" .. (debugstack and debugstack(2, 12, 0) or ""))
+  end
+end
+H.ADDON_ACTION_BLOCKED = blocked("ADDON_ACTION_BLOCKED")
+H.ADDON_ACTION_FORBIDDEN = blocked("ADDON_ACTION_FORBIDDEN")
 
 frame:SetScript("OnEvent", function(_, event, ...)
   local h = H[event]

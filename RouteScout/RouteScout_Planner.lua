@@ -899,7 +899,27 @@ function P.Plan(s, picks, prev)
     maybeYield()
   end
   if cur.L < 60 then cur = complete(cur, 6, 5) end
-  return { best = cur, from = from, picked = picked, rows = nowRows, rows2 = nextRows, start = s, root = s }
+  -- For the map's gear icons: which quests the plan would do in every other zone part, if you
+  -- went there at about the level it's meant for (a few levels in, so its quests are open).
+  local planned = {}
+  local t0 = debugprofilestop and debugprofilestop()
+  for _, c in ipairs(CH) do
+    if c.hi >= s.L and not c.dungeon then
+      local L = math.max(s.L, math.min(c.lo + 2, 60))
+      -- as if you'd arrived the usual way: earlier steps of its chains (from other zone parts)
+      -- done, and its hubs known
+      local mine = {}
+      for _, e in ipairs(c.q) do mine[e[1]] = true end
+      local added = setmetatable({}, { __index = function(_, q) return s.added[q] or not mine[q] end })
+      local zones = setmetatable({}, { __index = function() return true end })
+      local hs = setmetatable({ L = L, zone = c.z, added = added, zones = zones }, { __index = s })
+      local _, _, qs = offer(c, hs, PRM.MIN_Q)
+      if qs and #qs > 0 then planned[c.id] = qs end
+      maybeYield()
+    end
+  end
+  if t0 then P.plannedMs = debugprofilestop() - t0 end
+  return { best = cur, from = from, picked = picked, rows = nowRows, rows2 = nextRows, start = s, root = s, planned = planned }
 end
 
 -- (kept for the old map rows: now just the "What next?" list as one row of choices)

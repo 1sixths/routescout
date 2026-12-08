@@ -189,7 +189,7 @@ end
 ---------------------------------------------------------------------------
 -- Drawing
 ---------------------------------------------------------------------------
-function M.Draw()
+local function draw()
   if not frame or not frame:IsShown() then return end
   local res = RS.Path.last
   local segs = RS.Path.Segments()
@@ -203,6 +203,7 @@ function M.Draw()
   for _, rr in ipairs({ res and res.rows or {}, res and res.rows2 or {} }) do
     for _, r in ipairs(rr) do if not planned[r.o.c.id] and r.o.qs then planned[r.o.c.id] = r.o.qs end end
   end
+  for id, qs in pairs(RS.Path.planned or {}) do if not planned[id] then planned[id] = qs end end
   M.planned = planned
   for _, r in ipairs(res and res.rows or {}) do opt[r.o.c.id] = r end
   for _, r in ipairs(res and res.rows2 or {}) do opt[r.o.c.id] = opt[r.o.c.id] or r end
@@ -326,7 +327,7 @@ local function treeButton(r, k)
   return b
 end
 
-function M.DrawSide()
+local function drawSide()
   local total = RS.Path.Total()
   local credit = total and RS.Path.RestedCredit and RS.Path.RestedCredit() or 0
   side.total:SetText(total and fmt("%.0f h", (total - credit) / 3600) or "...")
@@ -410,6 +411,26 @@ local function stretchLines(seg)
   for k, v in ipairs(seg.stretch) do
     if k > 4 then break end
     GameTooltip:AddLine(fmt("  %s (mobs ~%d)", RS.Planner.QuestName(v[1]) or ("quest " .. v[1]), v[2]), 1, .7, .4)
+  end
+end
+
+-- Drawing errors go to chat (once each) and the log, so a broken map says why.
+local shownErr = {}
+function M.Draw()
+  local ok, err = pcall(draw)
+  if not ok then
+    err = tostring(err)
+    if RS.Log then RS.Log("MAPERR", err) end
+    if not shownErr[err] then shownErr[err] = true; DEFAULT_CHAT_FRAME:AddMessage("|cffff5555RouteScout map error:|r " .. err) end
+  end
+end
+
+function M.DrawSide()
+  local ok, err = pcall(drawSide)
+  if not ok then
+    err = tostring(err)
+    if RS.Log then RS.Log("MAPERR", err) end
+    if not shownErr[err] then shownErr[err] = true; DEFAULT_CHAT_FRAME:AddMessage("|cffff5555RouteScout map error:|r " .. err) end
   end
 end
 
@@ -572,7 +593,7 @@ local function build()
   -- gear upgrade marks: on the map, in your bags (and tooltips), on quest rewards
   local gl = side:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); gl:SetPoint("TOPLEFT", 10, -100); gl:SetText("Show upgrades:")
   local TIPS = {
-    map = "On the map: upgrades you'd get by following the plan there. A sword for weapon upgrades and a shield for armor from quest rewards, a bag for dungeon boss drops (not guaranteed). Hover a zone to see the items.",
+    map = "On the map: upgrades you'd get by doing that zone part the plan's way. A sword for weapon upgrades and a shield for armor from quest rewards, a bag for dungeon boss drops (not guaranteed). Hover a zone to see the items.",
     bags = "In your bags: a green arrow on items that are upgrades, and a line on item tooltips saying how much better or worse they are.",
     quest = "When choosing a quest reward: a green arrow on the best upgrade, or a gold coin on the one that sells for most if none are upgrades.",
   }

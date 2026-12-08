@@ -125,6 +125,7 @@ function Path.Recalc(cb)
     end
     Path.tree = res.tree
     Path.tree2 = res.rows2
+    Path.planned = res.planned
     Path.last = res
     Path.lastState = s
     if RS.Guide and RS.Guide.Reload then pcall(RS.Guide.Reload) end
