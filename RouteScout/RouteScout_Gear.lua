@@ -9,6 +9,17 @@ local RS = _G.RouteScout
 local G = {}
 RS.Gear = G
 
+-- WoW Forever runs the modern client API: several old globals moved into C_ namespaces.
+local GetItemInfo = _G.GetItemInfo or (C_Item and C_Item.GetItemInfo)
+local GetItemStats = _G.GetItemStats or (C_Item and C_Item.GetItemStats)
+local GetSpellPowerCost = _G.GetSpellPowerCost or (C_Spell and C_Spell.GetSpellPowerCost)
+local GetSpellBonusDamage = _G.GetSpellBonusDamage
+local function UnitBuff(unit, i)
+  if _G.UnitBuff then return _G.UnitBuff(unit, i) end
+  local a = C_UnitAuras and C_UnitAuras.GetAuraDataByIndex and C_UnitAuras.GetAuraDataByIndex(unit, i, "HELPFUL")
+  return a and a.name
+end
+
 ---------------------------------------------------------------------------
 -- Stats
 ---------------------------------------------------------------------------
@@ -630,19 +641,28 @@ local function bagLink(bag, slot)
   return GetContainerItemLink and GetContainerItemLink(bag, slot)
 end
 
+local function markButton(btn, bag, slot)
+  local link = G.Opt("bags") and bag and slot and bagLink(bag, slot)
+  local up = link and G.IsGoodUpgrade(link)
+  local a = arrow(btn, "rsUp")
+  if up then a:Show() else a:Hide() end
+end
+
 function G.MarkBags()
-  for i = 1, (NUM_CONTAINER_FRAMES or 13) do
-    local fr = _G["ContainerFrame" .. i]
+  local frames = {}
+  for i = 1, (NUM_CONTAINER_FRAMES or 13) do frames[#frames + 1] = _G["ContainerFrame" .. i] end
+  frames[#frames + 1] = _G.ContainerFrameCombinedBags
+  for _, fr in ipairs(frames) do
     if fr and fr:IsShown() then
-      local bag = fr:GetID()
-      local name = fr:GetName()
-      for k = 1, (rawget(fr, "size") or 36) do
-        local btn = _G[name .. "Item" .. k]
-        if btn then
-          local link = G.Opt("bags") and bagLink(bag, btn:GetID())
-          local up = link and G.IsGoodUpgrade(link)
-          local a = arrow(btn, "rsUp")
-          if up then a:Show() else a:Hide() end
+      if fr.EnumerateValidItems then                       -- modern bag frames
+        for _, btn in fr:EnumerateValidItems() do
+          markButton(btn, btn.GetBagID and btn:GetBagID(), btn:GetID())
+        end
+      else                                                 -- classic bag frames
+        local bag, name = fr:GetID(), fr:GetName()
+        for k = 1, (rawget(fr, "size") or 36) do
+          local btn = _G[name .. "Item" .. k]
+          if btn then markButton(btn, bag, btn:GetID()) end
         end
       end
     end
@@ -705,6 +725,9 @@ ui:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
 ui:SetScript("OnEvent", function(_, ev)
   if ev == "PLAYER_LOGIN" then
     if hooksecurefunc and ContainerFrame_Update then hooksecurefunc("ContainerFrame_Update", function() G.MarkBags() end) end
+    local function later() C_Timer.After(0, G.MarkBags) end
+    for i = 1, (NUM_CONTAINER_FRAMES or 13) do local fr = _G["ContainerFrame" .. i]; if fr and fr.HookScript then fr:HookScript("OnShow", later) end end
+    if ContainerFrameCombinedBags and ContainerFrameCombinedBags.HookScript then ContainerFrameCombinedBags:HookScript("OnShow", later) end
     if TooltipDataProcessor and Enum and Enum.TooltipDataType then
       TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tt) if tt == GameTooltip then tipLine(tt) end end)
     elseif GameTooltip and GameTooltip.HookScript then pcall(GameTooltip.HookScript, GameTooltip, "OnTooltipSetItem", tipLine) end

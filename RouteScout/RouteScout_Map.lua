@@ -542,6 +542,7 @@ end
 ---------------------------------------------------------------------------
 local function build()
   frame = CreateFrame("Frame", "RouteScoutMapFrame", UIParent, "BasicFrameTemplateWithInset")
+  frame:Hide()                                -- built hidden: the first click shows it
   frame:SetSize(WIN_W, WIN_H)
   frame:SetPoint("CENTER")
   frame:SetMovable(true); frame:EnableMouse(true); frame:RegisterForDrag("LeftButton")
