@@ -195,6 +195,15 @@ function M.Draw()
   local segs = RS.Path.Segments()
   local L = UnitLevel("player")
   local opt, onPick, onSug = {}, {}, {}
+  -- the quests the plan does in each zone part (route parts, then the ones you could switch to)
+  local planned = {}
+  for _, sg in ipairs(segs) do
+    if sg.qs then local t = planned[sg.id] or {}; for _, q in ipairs(sg.qs) do t[#t + 1] = q end; planned[sg.id] = t end
+  end
+  for _, rr in ipairs({ res and res.rows or {}, res and res.rows2 or {} }) do
+    for _, r in ipairs(rr) do if not planned[r.o.c.id] and r.o.qs then planned[r.o.c.id] = r.o.qs end end
+  end
+  M.planned = planned
   for _, r in ipairs(res and res.rows or {}) do opt[r.o.c.id] = r end
   for _, r in ipairs(res and res.rows2 or {}) do opt[r.o.c.id] = opt[r.o.c.id] or r end
   for _, sg in ipairs(segs) do if sg.pick then onPick[sg.id] = true else onSug[sg.id] = true end end
@@ -258,7 +267,7 @@ function M.Draw()
       if isOpt and not g.route then b.name:SetTextColor(.1, .1, .1); b.lv:SetTextColor(.25, .25, .25)
       else b.name:SetTextColor(.85, .9, .9); b.lv:SetTextColor(.7, .75, .75) end
       b:Show()
-      local gr = RS.Gear and RS.Gear.Opt("map") and RS.Gear.ForChunk(c)
+      local gr = RS.Gear and RS.Gear.Opt("map") and RS.Gear.ForChunk(c, planned[c.id])
       local x = -3
       for k = 3, 1, -1 do
         local ic, v = b.gi[k], gr and ((k == 1 and gr.weap) or (k == 2 and gr.armor) or gr.drops) or 0
@@ -409,9 +418,9 @@ function M.Tip(b)
   GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
   GameTooltip:AddLine(c.label or c.name)
   GameTooltip:AddLine(fmt("Quests here are for about levels %d-%d", c.lo, c.hi), .7, .7, .7)
-  local gr = RS.Gear and RS.Gear.Opt("map") and RS.Gear.ForChunk(c)
+  local gr = RS.Gear and RS.Gear.Opt("map") and RS.Gear.ForChunk(c, M.planned and M.planned[c.id])
   if gr and #gr.list > 0 then
-    GameTooltip:AddLine("Gear upgrades for you here:", .4, .9, 1)
+    GameTooltip:AddLine("Gear upgrades from following the plan here:", .4, .9, 1)
     table.sort(gr.list, function(a, b) return (a.drop and 1 or 0) < (b.drop and 1 or 0) end)
     for i, it in ipairs(gr.list) do
       if i > 8 then GameTooltip:AddLine(fmt("  ...and %d more", #gr.list - 8), .7, .7, .7) break end
@@ -563,7 +572,7 @@ local function build()
   -- gear upgrade marks: on the map, in your bags (and tooltips), on quest rewards
   local gl = side:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); gl:SetPoint("TOPLEFT", 10, -100); gl:SetText("Show upgrades:")
   local TIPS = {
-    map = "On the map: a sword for weapon upgrades and a shield for armor upgrades from quest rewards, a bag for dungeon boss drops that would be upgrades (not guaranteed). Hover a zone to see the items.",
+    map = "On the map: upgrades you'd get by following the plan there. A sword for weapon upgrades and a shield for armor from quest rewards, a bag for dungeon boss drops (not guaranteed). Hover a zone to see the items.",
     bags = "In your bags: a green arrow on items that are upgrades, and a line on item tooltips saying how much better or worse they are.",
     quest = "When choosing a quest reward: a green arrow on the best upgrade, or a gold coin on the one that sells for most if none are upgrades.",
   }

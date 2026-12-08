@@ -452,14 +452,19 @@ end
 G.cache = {}
 local function Rw() return _G.RouteScoutRewards end
 
--- Returns { weap = n, armor = n, drops = n, list = {...} } or nil while items are still loading.
-function G.ForChunk(c)
+-- Upgrades you'd get there by following the plan: rewards of the quests the plan does in that
+-- zone part (qs), plus possible boss drops for a dungeon. Returns { weap, armor, drops, list }
+-- or nil while items are still loading.
+function G.ForChunk(c, qs)
   local R = Rw()
-  if not R or not c then return nil end
-  local hit = G.cache[c.id]
+  if not R or not c or not qs then return nil end
+  local sig = 0
+  for _, q in ipairs(qs) do sig = (sig * 31 + q) % 2147483647 end
+  local key = c.id .. ":" .. #qs .. ":" .. sig
+  local hit = G.cache[key]
   if hit and hit.ready then return hit end
   local res = hit or { weap = 0, armor = 0, drops = 0, list = {}, ready = false, seen = {} }
-  G.cache[c.id] = res
+  G.cache[key] = res
   local atL = math.max(UnitLevel("player"), c.lo or 1)
   local todo = 0
   local function consider(id, src, isDrop)
@@ -480,8 +485,7 @@ function G.ForChunk(c)
       if todo == 0 then res.ready = true; if G.OnChange then G.OnChange() end end
     end)
   end
-  for _, e in ipairs(c.q or {}) do
-    local q = e[1]
+  for _, q in ipairs(qs) do
     local done = C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and C_QuestLog.IsQuestFlaggedCompleted(q)
     if not done then for _, id in ipairs(R.quests[q] or {}) do consider(id, RS.Planner.QuestName(q) or ("quest " .. q), false) end end
   end
