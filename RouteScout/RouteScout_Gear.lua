@@ -58,7 +58,7 @@ local DEF = {
   WARLOCK = { pivot = "sp", int = .35, spi = .4, sta = .6, sp = 1, scrit = 8, crit = 8, shit = 10, hit = 10, armor = .005, mp5 = 1, dps = .3 },
 }
 -- stats that keep their default (survivability / mana) share, not learned
-local KEEP = { sta = true, armor = true, def = true, dodge = true, parry = true, block = true, bv = true, spi = true, mp5 = true, int = true, heal = true }
+local KEEP = { sta = true, armor = true, def = true, dodge = true, parry = true, block = true, bv = true, mp5 = true, heal = true }
 
 local function cls() local _, c = UnitClass("player"); return c or "WARRIOR" end
 local function db()
@@ -66,6 +66,7 @@ local function db()
   local key = (UnitName("player") or "?") .. "-" .. (GetRealmName and GetRealmName() or "")
   local d = RouteScoutDB.gear[key]
   if not d then d = { secs = 0, white = 0, phys = 0, magic = 0, dot = 0, nWhite = 0, nPhys = 0, nMagic = 0, nDot = 0, pet = 0 }; RouteScoutDB.gear[key] = d end
+  d.wand = d.wand or 0
   return d
 end
 G.DB = db
@@ -76,8 +77,10 @@ G.DB = db
 local inCombat, combatStart = false, 0
 local DECAY_SECS = 3 * 3600                    -- older fights fade out over ~3 hours of combat
 
+local oomNow, fightOOM = false, false          -- in a fight and below your main spell's cost
 local function add(kind, amt)
   local d = db()
+  if oomNow and kind ~= "pet" then d.oomDmg = (d.oomDmg or 0) + amt end
   d[kind] = d[kind] + amt
   local nk = (kind == "white" and "nWhite") or (kind == "phys" and "nPhys") or (kind == "magic" and "nMagic") or (kind == "dot" and "nDot")
   if nk then d[nk] = d[nk] + 1 end
@@ -137,7 +140,7 @@ local function onCombatLog()
   if ev == "SWING_DAMAGE" then
     if type(a12) == "number" then add("white", a12) end
   elseif ev == "RANGE_DAMAGE" then
-    if type(a15) == "number" then add("white", a15) end
+    if type(a15) == "number" then add(a14 == 1 and "white" or "wand", a15) end     -- wands hit with magic schools
   elseif ev == "SPELL_DAMAGE" or ev == "SPELL_PERIODIC_DAMAGE" then
     if type(a15) == "number" then
       local tick = ev == "SPELL_PERIODIC_DAMAGE"
@@ -154,12 +157,16 @@ local function endCombat()
   if not inCombat then return end
   inCombat = false
   local d = db()
+  d.fights = (d.fights or 0) + 1
+  if fightOOM then d.oomFights = (d.oomFights or 0) + 1 end
+  fightOOM, oomNow = false, false
   local t = GetTime() - combatStart
   if t > 0 and t < 600 then
     d.secs = d.secs + t
     if d.secs > DECAY_SECS then             -- keep it a moving picture of how you play now
       local f = DECAY_SECS / d.secs
-      for _, k in ipairs({ "secs", "white", "phys", "magic", "dot", "nWhite", "nPhys", "nMagic", "nDot", "pet" }) do d[k] = d[k] * f end
+      for _, k in ipairs({ "secs", "white", "phys", "magic", "dot", "nWhite", "nPhys", "nMagic", "nDot", "pet",
+        "wand", "fights", "oomFights", "oomSecs", "oomDmg", "manaSpent", "drinkSecs", "drinkMana", "eatSecs" }) do if d[k] then d[k] = d[k] * f end end
       for _, e in pairs(d.spells or {}) do e.n = e.n * f end
     end
   end
@@ -170,6 +177,93 @@ end
 -- Weights: defaults blended with what was learned
 ---------------------------------------------------------------------------
 -- DPS gained per point of each stat, from your damage mix (rough, but tied to how you play).
+---------------------------------------------------------------------------
+-- Mana: running dry mid-fight (what intellect fixes) and drinking (what spirit shortens)
+---------------------------------------------------------------------------
+-- mana per 2 s tick from spirit (classic, while not casting): per point of spirit
+local SPI_TICK = { MAGE = 1 / 4, PRIEST = 1 / 4, WARLOCK = 1 / 4, PALADIN = 1 / 5, HUNTER = 1 / 5, SHAMAN = 1 / 5, DRUID = 1 / 5 }
+local function usesMana() return UnitPowerType("player") == 0 and SPI_TICK[cls()] ~= nil end
+
+local function mainCost()
+  local d, main, mn = db(), nil, nil
+  for id, e in pairs(d.spells or {}) do if not e.tick and (not mn or e.n > mn) then main, mn = id, e.n end end
+  local c = main and GetSpellPowerCost and GetSpellPowerCost(main)
+  if type(c) == "table" and c[1] and (c[1].cost or 0) > 0 then return c[1].cost end
+  return UnitPowerMax("player", 0) * 0.06
+end
+
+local function hasAura(names)
+  for i = 1, 40 do
+    local n = UnitBuff("player", i)
+    if not n then return false end
+    if names[n] then return true end
+  end
+  return false
+end
+local DRINK, FOOD = { Drink = true, ["Refreshment"] = true }, { Food = true, ["Refreshment"] = true }
+
+local lastMana
+local function tick()                           -- every 0.5 s
+  if not usesMana() then oomNow = false return end
+  local d = db()
+  local m, mx = UnitPower("player", 0), UnitPowerMax("player", 0)
+  if inCombat then
+    oomNow = m < mainCost()
+    if oomNow then d.oomSecs = (d.oomSecs or 0) + .5; fightOOM = true end
+  else
+    oomNow = false
+    if m < mx and hasAura(DRINK) then d.drinkSecs = (d.drinkSecs or 0) + .5; d.drinking = true else d.drinking = false end
+  end
+  if UnitHealth("player") < UnitHealthMax("player") and not inCombat and hasAura(FOOD) then d.eatSecs = (d.eatSecs or 0) + .5 end
+end
+local function onMana()
+  if not usesMana() then return end
+  local d = db()
+  local m = UnitPower("player", 0)
+  if lastMana then
+    local dm = m - lastMana
+    if inCombat and dm < 0 then d.manaSpent = (d.manaSpent or 0) - dm
+    elseif not inCombat and dm > 0 and d.drinking then d.drinkMana = (d.drinkMana or 0) + dm end
+  end
+  lastMana = m
+end
+
+-- DPS-equivalent value per point of intellect and spirit from the measurements (nil = no data yet)
+local function manaWeights(d, combatDPS)
+  if not usesMana() or d.secs < 120 then return nil end
+  local out = {}
+  local fights = math.max(d.fights or 1, 1)
+  local fightLen = d.secs / fights
+  -- intellect: 15 mana each. In fights where you ran dry, that mana keeps you casting
+  -- instead of wanding/meleeing for a little longer.
+  local oomS = d.oomSecs or 0
+  if oomS > 0 then
+    local castS = math.max(d.secs - oomS, 1)
+    local spellRate = (d.magic + d.dot) / castS
+    local dryRate = (d.oomDmg or 0) / oomS
+    local manaRate = math.max((d.manaSpent or 0) / castS, 1)
+    local oomFights = math.max(d.oomFights or 1, 1)
+    local perFight = oomS / oomFights
+    local extra = math.min(15 / manaRate, perFight)                 -- seconds more casting per dry fight
+    out.int = (oomFights / fights) * extra * math.max(0, spellRate - dryRate) / fightLen
+  else
+    out.int = 0
+  end
+  -- plus a little spell crit: ~1% per 60 intellect
+  out.int = out.int + ((d.magic + d.dot) / math.max(d.secs, 1)) * 0.005 / 60
+  -- spirit: while drinking, each point adds SPI_TICK/2 mana per second, shortening the drink;
+  -- the time saved is worth as much as fighting that much faster.
+  local ds, dm = d.drinkSecs or 0, d.drinkMana or 0
+  if ds > 30 and dm > 0 then
+    local perPoint = SPI_TICK[cls()] / 2                           -- mana/s per spirit
+    local saved = ds * perPoint / (dm / ds)                          -- seconds saved per point, overall
+    local total = d.secs + ds + (d.eatSecs or 0)
+    out.spi = combatDPS * saved / total
+  end
+  return out
+end
+G._manaWeights = manaWeights
+
 local function learned()
   local d = db()
   if d.secs < 60 then return nil end
@@ -181,10 +275,11 @@ local function learned()
   W.ap = (d.nWhite > 0 and 1 / 14 or 0) + (d.nPhys / s) * 0.2       -- ~0.2 dmg per AP per ability hit
   W.rap = (c == "HUNTER") and W.ap or 0
   -- weapon DPS: auto attacks take it in full, abilities partly
-  local tot = d.white + d.phys + d.magic + d.dot + d.pet * 0.3
+  local tot = d.white + d.phys + d.magic + d.dot + (d.wand or 0) + d.pet * 0.3
   if tot <= 0 then return nil end
   local physShare = (d.white + d.phys) / tot
   W.dps = (d.nWhite > 0 and 1 or 0) * (1 + (d.phys > 0 and d.phys / math.max(d.white, 1) * .5 or 0))
+  if (d.wand or 0) > 0 then W.dps = W.dps + d.wand / tot end        -- a better wand: only while you're wanding
   -- spells: direct hits ~0.6 damage per SP, ticks ~0.15 (classic coefficients, averaged)
   W.sp = 0
   local counted = 0
@@ -207,6 +302,8 @@ local function learned()
   W.str = strAP * W.ap
   W.agi = agiAP * (c == "HUNTER" and W.rap or W.ap) + agiCrit * W.crit
   if c == "HUNTER" then W.agi = W.agi + W.rap end
+  local mw = manaWeights(d, dps)
+  if mw then for k, v in pairs(mw) do W[k] = v end end
   return W, (d.white + d.phys) / tot
 end
 
@@ -414,10 +511,14 @@ local f = CreateFrame("Frame")
 f:RegisterEvent("PLAYER_REGEN_DISABLED"); f:RegisterEvent("PLAYER_REGEN_ENABLED")
 f:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED"); f:RegisterEvent("GET_ITEM_INFO_RECEIVED")
 f:RegisterEvent("PLAYER_EQUIPMENT_CHANGED"); f:RegisterEvent("PLAYER_LEVEL_UP")
+f:RegisterEvent("UNIT_POWER_UPDATE")
+C_Timer.NewTicker(0.5, tick)
 local redrawAt
 f:SetScript("OnEvent", function(_, ev, a1)
   if ev == "COMBAT_LOG_EVENT_UNFILTERED" then
     if inCombat then onCombatLog() end
+  elseif ev == "UNIT_POWER_UPDATE" then
+    if a1 == "player" then onMana() end
   elseif ev == "PLAYER_REGEN_DISABLED" then inCombat, combatStart = true, GetTime()
   elseif ev == "PLAYER_REGEN_ENABLED" then endCombat(); G.wcache = nil; G.CheckTest(); G.MaybeTip()
   elseif ev == "GET_ITEM_INFO_RECEIVED" then if a1 then itemArrived(a1) end
@@ -432,10 +533,20 @@ function G.Report()
   local d = db()
   local w = G.Weights()
   RS.Say("%s", string.format("Gear model: %d min of combat learned (%d%% of the weighting).", math.floor(d.secs / 60), math.floor((G.learnedShare or 0) * 100)))
-  local tot = d.white + d.phys + d.magic + d.dot + d.pet
+  local tot = d.white + d.phys + d.magic + d.dot + d.pet + (d.wand or 0)
   if tot > 0 then
-    RS.Say("%s", string.format("Your damage: auto attacks %d%%, abilities %d%%, spells %d%%, over time %d%%, pet %d%%.",
-      math.floor(d.white / tot * 100 + .5), math.floor(d.phys / tot * 100 + .5), math.floor(d.magic / tot * 100 + .5), math.floor(d.dot / tot * 100 + .5), math.floor(d.pet / tot * 100 + .5)))
+    RS.Say("%s", string.format("Your damage: auto attacks %d%%, abilities %d%%, spells %d%%, over time %d%%, pet %d%%%s.",
+      math.floor(d.white / tot * 100 + .5), math.floor(d.phys / tot * 100 + .5), math.floor(d.magic / tot * 100 + .5), math.floor(d.dot / tot * 100 + .5), math.floor(d.pet / tot * 100 + .5), (d.wand or 0) > 0 and string.format(", wand %d%%", math.floor(d.wand / tot * 100 + .5)) or ""))
+  end
+  if usesMana() and (d.fights or 0) > 0 then
+    local total = d.secs + (d.drinkSecs or 0) + (d.eatSecs or 0)
+    RS.Say("%s", string.format("Mana: out of mana in %d%% of fights (~%d s each). Recovery: %d%% of your time drinking, %d%% eating.",
+      math.floor((d.oomFights or 0) / d.fights * 100 + .5), math.floor((d.oomSecs or 0) / math.max(d.oomFights or 1, 1) + .5),
+      math.floor((d.drinkSecs or 0) / math.max(total, 1) * 100 + .5), math.floor((d.eatSecs or 0) / math.max(total, 1) * 100 + .5)))
+    local piv = (DEF[cls()] or DEF.WARRIOR).pivot
+    if w.int and w[piv] and w[piv] > 0 then
+      RS.Say("%s", string.format("For you: 1 intellect = %.2f %s, 1 spirit = %.2f %s.", w.int / w[piv], piv == "sp" and "spell power" or "attack power", (w.spi or 0) / w[piv], piv == "sp" and "spell power" or "attack power"))
+    end
   end
   local t = {}
   for _, k in ipairs({ "str", "agi", "sta", "int", "spi", "ap", "sp", "crit", "hit", "dps", "armor" }) do
