@@ -213,7 +213,7 @@ function G.ReadMeter(fightSecs)
   for _, sp in ipairs(spells) do
     local id, amt = num(sp, "spellID", "spellId"), num(sp, "totalAmount", "amount", "total")
     if id and amt and amt > 0 then
-      if MELEE[id] then d.white = d.white + amt; d.nWhite = d.nWhite + 1
+      if MELEE[id] then d.white = d.white + amt; d.nWhite = d.nWhite + 1; d.meterWhite = (d.meterWhite or 0) + amt
       elseif physical then d.phys = d.phys + amt; d.nPhys = d.nPhys + 1
       else
         d.magic = d.magic + amt; d.nMagic = d.nMagic + 1
@@ -236,6 +236,8 @@ function G.ReadMeter(fightSecs)
     end
   end
   d.meterFights = (d.meterFights or 0) + 1
+  d.meterSecs = (d.meterSecs or 0) + secs
+  if RS.Sim then RS.Sim.Invalidate() end
   G.wcache = nil
 end
 
@@ -426,7 +428,18 @@ function G.Weights()
   if G.wcache then return G.wcache end
   local c = cls()
   local D = DEF[c] or DEF.WARRIOR
-  if c == "PALADIN" and hasAura and hasAura({ ["Righteous Fury"] = true }) then D = DEF.PALADIN_PROT end
+  local prot = c == "PALADIN" and hasAura and hasAura({ ["Righteous Fury"] = true })
+  if prot then D = DEF.PALADIN_PROT end
+  -- the sim, where it covers your class: its stat values replace the defaults for what it covers
+  local simW = RS.Sim and RS.Sim.Weights(prot and "sp" or "ap")
+  if simW then
+    local out = {}
+    for k, v in pairs(D) do if k ~= "pivot" then out[k] = v end end
+    for k, v in pairs(simW) do out[k] = v end
+    G.wcache, G.fromSim = out, true
+    return out
+  end
+  G.fromSim = false
   local out = {}
   for k, v in pairs(D) do if k ~= "pivot" then out[k] = v end end
   local L, share = learned()

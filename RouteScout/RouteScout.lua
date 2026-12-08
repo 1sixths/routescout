@@ -13,7 +13,7 @@ local ADDON = ...
 local RS = {}
 _G.RouteScout = RS
 
-local VERSION = "0.8.7"
+local VERSION = "0.9.0"
 RS.VERSION = VERSION
 local SAMPLE_EVERY = 2          -- seconds between activity samples
 local MAX_SAMPLES = 150000      -- per session safety cap (~83 hours)
@@ -924,6 +924,7 @@ local function help()
   say("/rscout replan  - plan your path again from where you are now")
   say("/rscout reorder - re-order the section you're in from where you stand")
   say("/rscout pace  - how fast you kill (used to time quests and judge grinding)")
+  say("/rscout sim  - your simulated damage and what each stat is worth (sim compare [item]: one item)")
   say("/rscout gear  - what the gear model has learned (test: measure your spell power; map/bags/quest: toggle upgrade marks)")
   say("/rscout trained <level> - the level you last trained at (for the training reminder)")
   say("/rscout minimap on|off  - show or hide the minimap button")
@@ -963,6 +964,13 @@ SlashCmdList.ROUTESCOUT = function(msg)
       RS.Gear.SetOpt(sub, not RS.Gear.Opt(sub)); say("Gear upgrades (%s): %s", sub, RS.Gear.Opt(sub) and "on" or "off")
       if RS.Map and RS.Map.Draw then RS.Map.Draw() end
     else RS.Gear.Report() end
+  elseif cmd == "sim" then
+    if not RS.Sim then return end
+    local sub, rest2 = strsplit(" ", arg or "", 2)
+    if sub == "compare" then
+      local link = msg:match("(|c.-|h|r)") or msg:match("(|H.-|h.-|h)")
+      if link then RS.Sim.Compare(link) else say("Shift-click an item into the command: /rscout sim compare [item]") end
+    else RS.Sim.Report() end
   elseif cmd == "pace" then
     say(RS.Pace and RS.Pace.Describe() or "Pace tracking not loaded.")
   elseif cmd == "reorder" then
