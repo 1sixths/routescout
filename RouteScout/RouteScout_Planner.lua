@@ -39,6 +39,15 @@ end
 ---------------------------------------------------------------------------
 local function pace(L) return (L < 40 and 6.8 or 10.7), 20 + math.max(0, L - 14) * 0.43 end
 local function mobxp(L) return 45 + 5 * L end
+-- Kill XP falls off for mobs below your level and is zero once they're grey (classic rules).
+local function greyAt(L) return L <= 5 and 0 or (L <= 39 and L - math.floor(L / 10) - 5) or (L - math.floor(L / 5) - 1) end
+local function zd(L) return L < 8 and 5 or L < 10 and 6 or L < 12 and 7 or L < 16 and 8 or L < 20 and 9 or L < 30 and 11 or L < 40 and 12 or L < 45 and 13 or L < 50 and 14 or L < 55 and 15 or 16 end
+local function killf(c, L)
+  local m = ((c.lo or L) + (c.hi or L)) / 2
+  if m >= L then return 1 + 0.05 * math.min(4, m - L) end
+  if m <= greyAt(L) then return 0 end
+  return math.max(0, 1 - (L - m) / zd(L))
+end
 local function qxp(base, ql, L)
   local d = L - ql
   local m = d <= 5 and 1 or ({ [6] = .8, [7] = .6, [8] = .4, [9] = .2 })[d] or .1
@@ -234,6 +243,12 @@ local function offer(c, s, minQ)
         g.xp = g.xp + qxp(base, ql, s.L)
         good = false
       end
+      -- already in your log but not done yet: still has to earn its time (walking out to grey
+      -- mobs for one quest isn't worth it just because you picked it up)
+      if good and held == true and s.xbar then
+        extras[#extras + 1] = { q = q, t = tt + tw * (el and ELITE_T or 1) * WF * speedf(s.L, d), tn = tt + tw * WF * speedf(s.L, d), xp = qxp(base, ql, s.L), el = el, held = true }
+        good = false
+      end
       if good and ex and not held then
         if s.xbar then
           extras[#extras + 1] = { q = q, t = tt + tw * (el and ELITE_T or 1) * WF * speedf(s.L, d), tn = tt + tw * WF * speedf(s.L, d), xp = qxp(base, ql, s.L), el = el }
@@ -257,10 +272,10 @@ local function offer(c, s, minQ)
     end
   end
   if #elites > 0 and secs > 0 then
-    local rate = (qx + c.kr * secs * mobxp(s.L) * XR / c.mob) / secs
+    local rate = (qx + c.kr * secs * mobxp(s.L) * killf(c, s.L) * XR / c.mob) / secs
     for _, x in ipairs(elites) do
       -- (elite kills take ~3x as long but give 2x the XP each)
-      if (x.xp + 2 * c.kr * x.tn * mobxp(s.L) * XR / c.mob) / x.t >= rate * 0.8 then
+      if (x.xp + 2 * c.kr * x.tn * mobxp(s.L) * killf(c, s.L) * XR / c.mob) / x.t >= rate * 0.8 then
         qs[#qs + 1] = x.q; secs = secs + x.t; qx = qx + x.xp
       end
     end
@@ -269,25 +284,28 @@ local function offer(c, s, minQ)
   -- elsewhere right now (s.xbar: the best other option, or grinding)
   if #extras > 0 and s.xbar then
     for _, x in ipairs(extras) do
-      local kill = (x.el and 2 or 1) * c.kr * x.tn * mobxp(s.L) * XR / c.mob
+      local kill = (x.el and 2 or 1) * c.kr * x.tn * mobxp(s.L) * killf(c, s.L) * XR / c.mob
       -- (a chain's first part is judged with the later parts it unlocks in this section)
       local cx, ct = x.xp + kill, x.t
       for _, k in ipairs(P.FollowUps(x.q)) do
         local ke = c.byQ and c.byQ[k]
         if ke then
-          cx = cx + qxp(ke[9], ke[2], s.L) + c.kr * (ke[7] + ke[8]) * mobxp(s.L) * XR / c.mob
+          cx = cx + qxp(ke[9], ke[2], s.L) + c.kr * (ke[7] + ke[8]) * mobxp(s.L) * killf(c, s.L) * XR / c.mob
           ct = ct + ke[7] + ke[8]
         end
       end
       if cx / ct >= s.xbar then
         qs[#qs + 1] = x.q; secs = secs + x.t; qx = qx + x.xp
+      elseif x.held then
+        P.notWorth = P.notWorth or {}
+        P.notWorth[x.q] = true                    -- the guide can say "not worth it: skip or abandon"
       end
     end
   end
   -- Trips to pick up quests elsewhere (a city, the next zone over): there and back from this
   -- section, kept only when those quests pay for the trip too.
   if #tripList > 0 and secs > 0 and RS.Travel and RS.Solve then
-    local rate = (qx + c.kr * secs * mobxp(s.L) * XR / c.mob) / secs
+    local rate = (qx + c.kr * secs * mobxp(s.L) * killf(c, s.L) * XR / c.mob) / secs
     local from = c.e and { c.e[1], c.e[2], c.e[3] }
     for _, g in ipairs(tripList) do
       local to = RS.Solve.World(g.pos[1], g.pos[2], g.pos[3])
@@ -301,7 +319,7 @@ local function offer(c, s, minQ)
           if onWay < trip then trip = math.max(30, onWay) end
         end
         local t = g.t + trip
-        if t < math.huge and (g.xp + c.kr * g.t * mobxp(s.L) * XR / c.mob) / t >= rate * 0.9 then
+        if t < math.huge and (g.xp + c.kr * g.t * mobxp(s.L) * killf(c, s.L) * XR / c.mob) / t >= rate * 0.9 then
           for _, q in ipairs(g.qs) do qs[#qs + 1] = q end
           secs = secs + t; qx = qx + g.xp
         end
@@ -317,7 +335,7 @@ local function offer(c, s, minQ)
       secs = secs + w.p * (w.t or 300)
     end
   end
-  return secs, math.floor(qx + c.kr * secs * mobxp(s.L) * XR / c.mob + 0.5), qs, stretch
+  return secs, math.floor(qx + c.kr * secs * mobxp(s.L) * killf(c, s.L) * XR / c.mob + 0.5), qs, stretch
 end
 
 -- A dungeon now: its quests you can do (earlier quests done, not grey), their XP, the run's kill
@@ -858,6 +876,7 @@ end
 -- The plan: your picks, then the best "What next?" choice a few times (with look-ahead), then a
 -- quick rough finish to 60 for the hours estimate.
 function P.Plan(s, picks, prev)
+  P.notWorth = {}
   budgetStart = debugprofilestop and debugprofilestop()
   picks = picks or {}
   -- "Now": what to do from where you are (your pick, or the suggestion), with alternatives

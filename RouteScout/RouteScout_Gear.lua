@@ -79,7 +79,8 @@ local DEF = {
   WARRIOR = { pivot = "ap", str = 2, agi = 1.2, sta = .7, ap = 1, crit = 20, hit = 14, armor = .02, dps = 9, def = .5, dodge = 8, parry = 6, block = 3, bv = .3 },
   PALADIN = { pivot = "ap", str = 2, agi = .9, sta = .8, int = .4, spi = .2, ap = 1, sp = .9, crit = 14, hit = 10, armor = .02, dps = 8, mp5 = 1, def = .5, block = 2, bv = .3 },
   -- Forever protection paladins do much of their damage with holy spells (seals, Consecration)
-  PALADIN_PROT = { pivot = "sp", sp = 1, sta = .5, str = .3, int = .3, agi = .2, spi = .1, ap = .15, armor = .011, crit = 6, hit = 6, dps = 1.5, def = .4, block = 1, bv = .2, mp5 = .8 },
+  -- (Sam's test at 16: 1 spell power ~ 0.12 DPS, 1 strength = 2 AP ~ 0.14 DPS on auto attacks)
+  PALADIN_PROT = { pivot = "sp", sp = 1, str = 1.1, ap = .55, sta = .5, int = .3, agi = .3, spi = .1, armor = .011, crit = 8, hit = 8, dps = 5, def = .4, block = 1, bv = .2, mp5 = .8 },
   ROGUE   = { pivot = "ap", agi = 1.8, str = 1, sta = .5, ap = 1, crit = 22, hit = 16, armor = .01, dps = 9 },
   HUNTER  = { pivot = "ap", agi = 1.8, str = .2, sta = .6, int = .5, spi = .2, ap = .9, rap = 1, crit = 18, hit = 14, armor = .01, dps = 8, mp5 = 1 },
   SHAMAN  = { pivot = "ap", str = 2, agi = .8, sta = .7, int = .6, spi = .3, ap = 1, sp = .9, crit = 14, hit = 10, armor = .015, dps = 8, mp5 = 1.5 },
@@ -143,18 +144,99 @@ end
 
 -- Damage per point of spell power for one spell, if measured (needs 12+ hits at two spell
 -- powers at least 5 apart).
+-- Damage per second each point of spell power adds to one spell: its damage per fight-second at
+-- two spell powers (90+ s of fighting at each, 5+ apart).
 function G.Coef(e)
   local best
-  for sp1, b1 in pairs(e.b) do
-    for sp2, b2 in pairs(e.b) do
-      if sp2 - sp1 >= 5 and b1[2] >= 12 and b2[2] >= 12 then
+  for sp1, b1 in pairs(e.b or {}) do
+    for sp2, b2 in pairs(e.b or {}) do
+      if sp2 - sp1 >= 5 and (b1[2] or 0) >= 90 and (b2[2] or 0) >= 90 then
         local c = (b2[1] / b2[2] - b1[1] / b1[2]) / (sp2 - sp1)
         local w = math.min(b1[2], b2[2]) * (sp2 - sp1)
         if not best or w > best[2] then best = { c, w } end
       end
     end
   end
-  if best then return math.max(0, math.min(1.5, best[1])) end
+  if best then return math.max(0, best[1]) end
+end
+
+-- The built-in damage meter (WoW Forever runs the modern client, where the combat log is closed
+-- to addons). After each fight: your damage per spell, at the spell power you had.
+local function dmCall(fn, ...) if type(fn) ~= "function" then return nil end local ok, r = pcall(fn, ...) if ok then return r end end
+local function describe(v, depth)                   -- a small picture of what the meter returns
+  if type(v) ~= "table" then return (issecretvalue and issecretvalue(v)) and "secret" or type(v) end
+  if depth <= 0 then return "table" end
+  local out, n = {}, 0
+  for k, x in pairs(v) do
+    n = n + 1; if n > 12 then break end
+    out[tostring(k)] = describe(x, depth - 1)
+  end
+  return out
+end
+local function num(t, ...)                          -- first plain number among these fields
+  for i = 1, select("#", ...) do local v = plain(t[select(i, ...)]); if type(v) == "number" then return v end end
+end
+local MELEE = { [6603] = true, [1] = true }
+function G.ReadMeter(fightSecs)
+  local DM = C_DamageMeter
+  if not DM then return end
+  local E = Enum or {}
+  local ST, MT = E.DamageMeterSessionType or {}, E.DamageMeterType or {}
+  local sType = ST.Current or ST.LastCombat or 0
+  local mType = MT.DamageDone or 0
+  local sess = dmCall(DM.GetCombatSessionFromType, sType, mType)
+  RouteScoutDB.probe = RouteScoutDB.probe or {}
+  if not RouteScoutDB.probe.dm then
+    RouteScoutDB.probe.dm = { session = describe(sess, 3), sessionTypes = describe(ST, 1), meterTypes = describe(MT, 1) }
+  end
+  if type(sess) ~= "table" then return end
+  local me
+  for _, src in ipairs(sess.combatSources or sess.sources or {}) do
+    if plain(src.isLocalPlayer) or plain(src.name) == UnitName("player") then me = src break end
+  end
+  if not me then return end
+  local spells = me.combatSpells
+  if not spells then
+    local det = dmCall(DM.GetCombatSessionSourceFromType, sType, mType, me.sourceGUID)
+    if not RouteScoutDB.probe.dmSource then RouteScoutDB.probe.dmSource = describe(det, 3) end
+    spells = det and (det.combatSpells or det.spells)
+  end
+  if type(spells) ~= "table" then return end
+  local d = db()
+  local dur = num(sess, "durationSeconds", "duration")
+  -- only a session that is just this fight (not a running total) is usable
+  if dur and fightSecs and dur > fightSecs + 10 then RouteScoutDB.probe.dmTooLong = (RouteScoutDB.probe.dmTooLong or 0) + 1 return end
+  local secs = dur or fightSecs or 0
+  if secs <= 0 then return end
+  local physical = ({ WARRIOR = 1, ROGUE = 1, HUNTER = 1 })[cls()]
+  d.spells = d.spells or {}
+  for _, sp in ipairs(spells) do
+    local id, amt = num(sp, "spellID", "spellId"), num(sp, "totalAmount", "amount", "total")
+    if id and amt and amt > 0 then
+      if MELEE[id] then d.white = d.white + amt; d.nWhite = d.nWhite + 1
+      elseif physical then d.phys = d.phys + amt; d.nPhys = d.nPhys + 1
+      else
+        d.magic = d.magic + amt; d.nMagic = d.nMagic + 1
+        local e = d.spells[id]
+        if not e then
+          local info = C_Spell and C_Spell.GetSpellInfo and C_Spell.GetSpellInfo(id)
+          e = { name = info and info.name or ("spell " .. id), b = {}, n = 0 }; d.spells[id] = e
+        end
+        e.n = e.n + 1
+        local spow = math.floor((GetSpellBonusDamage and (plain(GetSpellBonusDamage(2)) or 0) or 0) + .5)   -- 2 = holy (Forever: school SP)
+        for i = 3, 7 do local v = GetSpellBonusDamage and plain(GetSpellBonusDamage(i)); if v and v > spow then spow = math.floor(v + .5) end end
+        local bk = e.b[spow]
+        if not bk then
+          local cnt = 0
+          for _ in pairs(e.b) do cnt = cnt + 1 end
+          if cnt < 6 then bk = { 0, 0 }; e.b[spow] = bk end
+        end
+        if bk then bk[1], bk[2] = bk[1] + amt, bk[2] + secs end
+      end
+    end
+  end
+  d.meterFights = (d.meterFights or 0) + 1
+  G.wcache = nil
 end
 
 local function onCombatLog()
@@ -315,14 +397,12 @@ local function learned()
   W.dps = (d.nWhite > 0 and 1 or 0) * (1 + (d.phys > 0 and d.phys / math.max(d.white, 1) * .5 or 0))
   if (d.wand or 0) > 0 then W.dps = W.dps + d.wand / tot end        -- a better wand: only while you're wanding
   -- spells: direct hits ~0.6 damage per SP, ticks ~0.15 (classic coefficients, averaged)
-  W.sp = 0
-  local counted = 0
+  local measured
   for _, e in pairs(d.spells or {}) do
-    local c = G.Coef(e) or (e.tick and 0.15 or 0.6)       -- measured, or the classic average
-    W.sp = W.sp + (e.n / s) * c
-    counted = counted + e.n
+    local c = G.Coef(e)
+    if c then measured = (measured or 0) + c * ((e.n or 0) > 0 and 1 or 0) end
   end
-  if counted == 0 then W.sp = (d.nMagic / s) * 0.6 + (d.nDot / s) * 0.15 end
+  W.sp = measured                                  -- nil until measured: the default weight stays
   -- crit: 1% more of the damage that can crit (spells crit for +50%, melee +100%)
   local dps = tot / s
   W.crit = physShare * dps * 0.01            -- classic items list crit as +1% per point
@@ -562,7 +642,10 @@ f:SetScript("OnEvent", function(_, ev, a1)
   elseif ev == "UNIT_POWER_UPDATE" then
     if a1 == "player" then onMana() end
   elseif ev == "PLAYER_REGEN_DISABLED" then inCombat, combatStart = true, GetTime()
-  elseif ev == "PLAYER_REGEN_ENABLED" then endCombat(); G.wcache = nil; G.CheckTest(); G.MaybeTip()
+  elseif ev == "PLAYER_REGEN_ENABLED" then
+    local fight = GetTime() - combatStart
+    endCombat(); G.wcache = nil
+    C_Timer.After(1, function() pcall(G.ReadMeter, fight); G.CheckTest(); G.MaybeTip() end)
   elseif ev == "GET_ITEM_INFO_RECEIVED" then if a1 then itemArrived(a1) end
   elseif ev == "PLAYER_EQUIPMENT_CHANGED" or ev == "PLAYER_LEVEL_UP" then
     G.Reset()
@@ -597,10 +680,10 @@ function G.Report()
   RS.Say("%s", "Weights: " .. table.concat(t, ", "))
   for _, e in pairs(d.spells or {}) do
     local c = G.Coef(e)
-    if e.n >= 10 then
+    if (e.n or 0) >= 1 then
       local tiers = {}
-      for sp, b in pairs(e.b) do tiers[#tiers + 1] = string.format("%d SP: %d hits", sp, b[2]) end
-      RS.Say("%s", string.format("  %s: %s (%s)", e.name or "?", c and string.format("measured %.2f damage per spell power", c) or "not measured yet", table.concat(tiers, ", ")))
+      for sp, b in pairs(e.b) do tiers[#tiers + 1] = string.format("%d SP: %d s", sp, math.floor(b[2])) end
+      RS.Say("%s", string.format("  %s: %s (%s)", e.name or "?", c and string.format("+%.3f damage per second per spell power", c) or "not measured yet", table.concat(tiers, ", ")))
     end
   end
 end
@@ -622,10 +705,10 @@ function G.Test()
   local main, mn
   for _, e in pairs(d.spells or {}) do if not mn or e.n > mn then main, mn = e, e.n end end
   if not main then return RS.Say("Fight a bit with your spells first, then try again.") end
-  if G.Coef(main) then return RS.Say("%s", string.format("Already measured: %s does %.2f damage per spell power.", main.name or "?", G.Coef(main))) end
+  if G.Coef(main) then return RS.Say("%s", string.format("Already measured: each spell power adds %.3f damage per second to %s.", G.Coef(main), main.name or "?")) end
   local items = spItems()
   if #items == 0 then return RS.Say("You're not wearing any spell power gear yet. When you get some, this test can measure your spells.") end
-  RS.Say("%s", "Spell power test: take off " .. table.concat(items, ", ") .. " and fight normally for ~10-15 minutes, then put it back on and keep going. RouteScout tells you when it has measured " .. (main.name or "your main spell") .. ". (/rscout gear shows progress.)")
+  RS.Say("%s", "Spell power test: take off " .. table.concat(items, ", ") .. " and fight normally for ~5 minutes of combat (about 15-20 pulls), then put it back on and do the same. RouteScout tells you when it has measured " .. (main.name or "your main spell") .. ". (/rscout gear shows progress.)")
   d.testing = main.name
 end
 function G.CheckTest()
@@ -633,7 +716,7 @@ function G.CheckTest()
   if not d.testing then return end
   for _, e in pairs(d.spells or {}) do
     if e.name == d.testing and G.Coef(e) then
-      RS.Say("%s", string.format("Spell power test done: %s does %.2f damage per spell power. Your upgrade scores now use it.", e.name, G.Coef(e)))
+      RS.Say("%s", string.format("Spell power test done: each spell power adds %.3f damage per second to %s. Your upgrade scores now use it.", G.Coef(e), e.name))
       d.testing = nil; G.wcache = nil; G.cache = {}
     end
   end
@@ -644,7 +727,7 @@ function G.MaybeTip()
   if d.tipped or d.testing then return end
   local main, mn
   for _, e in pairs(d.spells or {}) do if not mn or e.n > mn then main, mn = e, e.n end end
-  if not main or main.n < 40 or G.Coef(main) or #spItems() == 0 then return end
+  if not main or (main.n or 0) < 15 or G.Coef(main) or #spItems() == 0 then return end
   d.tipped = true
   RS.Say("Tip: RouteScout can measure how much your spell power gear really adds. Type /rscout gear test to see how.")
 end

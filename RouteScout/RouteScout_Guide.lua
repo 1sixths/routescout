@@ -215,6 +215,7 @@ local function clearWaypoint()
 end
 
 local function setWaypoint(map, x, y, label, radius)
+  if RS.Log then RS.Log("WP", map, string.format("%.1f,%.1f", x, y), (label or ""):sub(1, 60)) end
   if TomTom and TomTom.AddWaypoint then
     if tomtomUid and TomTom.RemoveWaypoint then pcall(TomTom.RemoveWaypoint, TomTom, tomtomUid) end
     local ok, uid = pcall(TomTom.AddWaypoint, TomTom, map, x / 100, y / 100,
