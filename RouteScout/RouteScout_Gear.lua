@@ -14,6 +14,9 @@ local GetItemInfo = _G.GetItemInfo or (C_Item and C_Item.GetItemInfo)
 local GetItemStats = _G.GetItemStats or (C_Item and C_Item.GetItemStats)
 local GetSpellPowerCost = _G.GetSpellPowerCost or (C_Spell and C_Spell.GetSpellPowerCost)
 local GetSpellBonusDamage = _G.GetSpellBonusDamage
+-- Forever hides some combat numbers from addons ("secret values"); touching them errors.
+local hasAura
+local function plain(v) if issecretvalue and issecretvalue(v) then return nil end return v end
 local function UnitBuff(unit, i)
   if _G.UnitBuff then return _G.UnitBuff(unit, i) end
   local a = C_UnitAuras and C_UnitAuras.GetAuraDataByIndex and C_UnitAuras.GetAuraDataByIndex(unit, i, "HELPFUL")
@@ -37,6 +40,12 @@ local KEYS = {
   ITEM_MOD_BLOCK_VALUE_SHORT = "bv", ITEM_MOD_MANA_REGENERATION_SHORT = "mp5", ITEM_MOD_POWER_REGEN0_SHORT = "mp5",
 }
 
+-- school spell damage ("+X holy spell damage") counts for the classes that use that school
+local SCHOOLS = {
+  PALADIN = { HOLY = 1 }, PRIEST = { HOLY = 1, SHADOW = 1 }, MAGE = { FIRE = 1, FROST = 1, ARCANE = 1 },
+  WARLOCK = { SHADOW = 1, FIRE = 1 }, SHAMAN = { NATURE = 1, FIRE = 1, FROST = 1 }, DRUID = { NATURE = 1, ARCANE = 1 },
+}
+local function classTag() local _, c = UnitClass("player"); return c or "WARRIOR" end
 function G.Stats(link)
   local raw = GetItemStats and GetItemStats(link)
   if not raw then return nil end
@@ -45,8 +54,17 @@ function G.Stats(link)
     local n = KEYS[k]
     if not n then                             -- unknown key: match loosely
       local u = k:upper()
-      if u:find("SPELL") and (u:find("DAMAGE") or u:find("POWER")) then n = "sp"
-      elseif u:find("ATTACK_POWER") then n = "ap" end
+      local school = u:match("(HOLY)") or u:match("(SHADOW)") or u:match("(FIRE)") or u:match("(FROST)") or u:match("(NATURE)") or u:match("(ARCANE)")
+      if school and (u:find("DAMAGE") or u:find("POWER") or u:find("SPELL")) then
+        n = (SCHOOLS[classTag()] or {})[school] and "sp" or "other"
+      elseif u:find("SPELL") and (u:find("DAMAGE") or u:find("POWER")) then n = "sp"
+      elseif u:find("ATTACK_POWER") then n = "ap"
+      elseif u:find("HEAL") then n = "heal"
+      elseif u:find("RESIST") then n = "other" end
+      if not n and RouteScoutDB then                         -- tell us about it: logged for a fix
+        RouteScoutDB.unknownStats = RouteScoutDB.unknownStats or {}
+        RouteScoutDB.unknownStats[k] = (RouteScoutDB.unknownStats[k] or 0) + 1
+      end
     end
     if n then st[n] = (st[n] or 0) + v end
   end
@@ -60,6 +78,8 @@ end
 local DEF = {
   WARRIOR = { pivot = "ap", str = 2, agi = 1.2, sta = .7, ap = 1, crit = 20, hit = 14, armor = .02, dps = 9, def = .5, dodge = 8, parry = 6, block = 3, bv = .3 },
   PALADIN = { pivot = "ap", str = 2, agi = .9, sta = .8, int = .4, spi = .2, ap = 1, sp = .9, crit = 14, hit = 10, armor = .02, dps = 8, mp5 = 1, def = .5, block = 2, bv = .3 },
+  -- Forever protection paladins do much of their damage with holy spells (seals, Consecration)
+  PALADIN_PROT = { pivot = "sp", sp = 1, sta = .5, str = .3, int = .3, agi = .2, spi = .1, ap = .15, armor = .011, crit = 6, hit = 6, dps = 1.5, def = .4, block = 1, bv = .2, mp5 = .8 },
   ROGUE   = { pivot = "ap", agi = 1.8, str = 1, sta = .5, ap = 1, crit = 22, hit = 16, armor = .01, dps = 9 },
   HUNTER  = { pivot = "ap", agi = 1.8, str = .2, sta = .6, int = .5, spi = .2, ap = .9, rap = 1, crit = 18, hit = 14, armor = .01, dps = 8, mp5 = 1 },
   SHAMAN  = { pivot = "ap", str = 2, agi = .8, sta = .7, int = .6, spi = .3, ap = 1, sp = .9, crit = 14, hit = 10, armor = .015, dps = 8, mp5 = 1.5 },
@@ -193,20 +213,20 @@ end
 ---------------------------------------------------------------------------
 -- mana per 2 s tick from spirit (classic, while not casting): per point of spirit
 local SPI_TICK = { MAGE = 1 / 4, PRIEST = 1 / 4, WARLOCK = 1 / 4, PALADIN = 1 / 5, HUNTER = 1 / 5, SHAMAN = 1 / 5, DRUID = 1 / 5 }
-local function usesMana() return UnitPowerType("player") == 0 and SPI_TICK[cls()] ~= nil end
+local function usesMana() return plain(UnitPowerType("player")) == 0 and SPI_TICK[cls()] ~= nil end
 
 local function mainCost()
   local d, main, mn = db(), nil, nil
   for id, e in pairs(d.spells or {}) do if not e.tick and (not mn or e.n > mn) then main, mn = id, e.n end end
   local c = main and GetSpellPowerCost and GetSpellPowerCost(main)
   if type(c) == "table" and c[1] and (c[1].cost or 0) > 0 then return c[1].cost end
-  return UnitPowerMax("player", 0) * 0.06
+  return (plain(UnitPowerMax("player", 0)) or 0) * 0.06
 end
 
-local function hasAura(names)
+function hasAura(names)
   for i = 1, 40 do
-    local n = UnitBuff("player", i)
-    if not n then return false end
+    local n = plain(UnitBuff("player", i))
+    if n == nil then return false end
     if names[n] then return true end
   end
   return false
@@ -217,7 +237,8 @@ local lastMana
 local function tick()                           -- every 0.5 s
   if not usesMana() then oomNow = false return end
   local d = db()
-  local m, mx = UnitPower("player", 0), UnitPowerMax("player", 0)
+  local m, mx = plain(UnitPower("player", 0)), plain(UnitPowerMax("player", 0))
+  if not m or not mx then oomNow = false return end
   if inCombat then
     oomNow = m < mainCost()
     if oomNow then d.oomSecs = (d.oomSecs or 0) + .5; fightOOM = true end
@@ -225,12 +246,14 @@ local function tick()                           -- every 0.5 s
     oomNow = false
     if m < mx and hasAura(DRINK) then d.drinkSecs = (d.drinkSecs or 0) + .5; d.drinking = true else d.drinking = false end
   end
-  if UnitHealth("player") < UnitHealthMax("player") and not inCombat and hasAura(FOOD) then d.eatSecs = (d.eatSecs or 0) + .5 end
+  local h, hm = plain(UnitHealth("player")), plain(UnitHealthMax("player"))
+  if h and hm and h < hm and not inCombat and hasAura(FOOD) then d.eatSecs = (d.eatSecs or 0) + .5 end
 end
 local function onMana()
   if not usesMana() then return end
   local d = db()
-  local m = UnitPower("player", 0)
+  local m = plain(UnitPower("player", 0))
+  if not m then return end
   if lastMana then
     local dm = m - lastMana
     if inCombat and dm < 0 then d.manaSpent = (d.manaSpent or 0) - dm
@@ -323,6 +346,7 @@ function G.Weights()
   if G.wcache then return G.wcache end
   local c = cls()
   local D = DEF[c] or DEF.WARRIOR
+  if c == "PALADIN" and hasAura and hasAura({ ["Righteous Fury"] = true }) then D = DEF.PALADIN_PROT end
   local out = {}
   for k, v in pairs(D) do if k ~= "pivot" then out[k] = v end end
   local L, share = learned()
@@ -398,7 +422,7 @@ local SLOTS = {
   INVTYPE_RANGEDRIGHT = { 18 }, INVTYPE_RELIC = { 18 },
 }
 G.MIN_GAIN = 0.05            -- 5% better than what you wear counts as a good upgrade
-G.MIN_ABS = 2                -- ...and at least this many pivot points
+G.MIN_ABS = 0.5              -- ...and at least half a point of your main stat
 
 local function equippedScore(slot)
   local link = GetInventoryItemLink("player", slot)
@@ -427,7 +451,9 @@ function G.Upgrade(link, atLevel)
     end
   end
   local gain = s - cur
-  local frac = cur > 0 and gain / cur or (s > 0 and 1 or 0)
+  -- % of a typical item for that slot at your level, so an almost-empty slot can't read +2000%
+  local typical = math.max(2, (UnitLevel("player") or 1) * 0.25) * ((equipLoc == "INVTYPE_2HWEAPON") and 2 or 1)
+  local frac = gain / math.max(cur, typical)
   return gain, frac, slot, s, cur
 end
 
@@ -524,7 +550,8 @@ function G.SetOpt(k, v) RouteScoutDB.settings = RouteScoutDB.settings or {}; Rou
 
 local f = CreateFrame("Frame")
 f:RegisterEvent("PLAYER_REGEN_DISABLED"); f:RegisterEvent("PLAYER_REGEN_ENABLED")
-f:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED"); f:RegisterEvent("GET_ITEM_INFO_RECEIVED")
+-- Not the combat log: on Forever an addon listening to it is a blocked action (the popup).
+f:RegisterEvent("GET_ITEM_INFO_RECEIVED")
 f:RegisterEvent("PLAYER_EQUIPMENT_CHANGED"); f:RegisterEvent("PLAYER_LEVEL_UP")
 f:RegisterEvent("UNIT_POWER_UPDATE")
 C_Timer.NewTicker(0.5, tick)
@@ -558,7 +585,7 @@ function G.Report()
     RS.Say("%s", string.format("Mana: out of mana in %d%% of fights (~%d s each). Recovery: %d%% of your time drinking, %d%% eating.",
       math.floor((d.oomFights or 0) / d.fights * 100 + .5), math.floor((d.oomSecs or 0) / math.max(d.oomFights or 1, 1) + .5),
       math.floor((d.drinkSecs or 0) / math.max(total, 1) * 100 + .5), math.floor((d.eatSecs or 0) / math.max(total, 1) * 100 + .5)))
-    local piv = (DEF[cls()] or DEF.WARRIOR).pivot
+    local piv = (cls() == "PALADIN" and hasAura({ ["Righteous Fury"] = true }) and "sp") or (DEF[cls()] or DEF.WARRIOR).pivot
     if w.int and w[piv] and w[piv] > 0 then
       RS.Say("%s", string.format("For you: 1 intellect = %.2f %s, 1 spirit = %.2f %s.", w.int / w[piv], piv == "sp" and "spell power" or "attack power", (w.spi or 0) / w[piv], piv == "sp" and "spell power" or "attack power"))
     end
@@ -724,6 +751,16 @@ ui:RegisterEvent("PLAYER_LOGIN"); ui:RegisterEvent("QUEST_COMPLETE"); ui:Registe
 ui:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
 ui:SetScript("OnEvent", function(_, ev)
   if ev == "PLAYER_LOGIN" then
+    -- what combat information this client still gives addons (for rebuilding the learning)
+    local pr = {}
+    for _, n in ipairs({ "C_DamageMeter", "C_CombatLog", "CombatLogGetCurrentEventInfo", "C_DamageMeter.GetCombatSessionFromType",
+      "C_DamageMeter.GetAvailableCombatSessions", "GetSpellBonusDamage", "UnitAttackPower", "UnitDamage", "GetSpellCritChance", "C_Spell.GetSpellInfo" }) do
+      local v = _G
+      for part in n:gmatch("[^%.]+") do v = type(v) == "table" and v[part] or nil end
+      pr[n] = v ~= nil
+    end
+    RouteScoutDB.probe = RouteScoutDB.probe or {}
+    RouteScoutDB.probe.gear = pr
     if hooksecurefunc and ContainerFrame_Update then hooksecurefunc("ContainerFrame_Update", function() G.MarkBags() end) end
     local function later() C_Timer.After(0, G.MarkBags) end
     for i = 1, (NUM_CONTAINER_FRAMES or 13) do local fr = _G["ContainerFrame" .. i]; if fr and fr.HookScript then fr:HookScript("OnShow", later) end end

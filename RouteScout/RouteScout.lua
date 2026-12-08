@@ -13,7 +13,7 @@ local ADDON = ...
 local RS = {}
 _G.RouteScout = RS
 
-local VERSION = "0.8.5"
+local VERSION = "0.8.6"
 RS.VERSION = VERSION
 local SAMPLE_EVERY = 2          -- seconds between activity samples
 local MAX_SAMPLES = 150000      -- per session safety cap (~83 hours)
@@ -53,9 +53,8 @@ end
 local function recordError(where, err)
   if not DB then return end
   DB.errors = DB.errors or {}
-  if #DB.errors < 100 then
-    tinsert(DB.errors, fmt("%s %s: %s", date("%Y-%m-%d %H:%M:%S"), where, clean(err)))
-  end
+  tinsert(DB.errors, fmt("%s %s: %s", date("%Y-%m-%d %H:%M:%S"), where, clean(err)))
+  while #DB.errors > 100 do table.remove(DB.errors, 1) end      -- keep the newest
 end
 
 -- Forever hides some values during combat ("secret values"); comparing them errors.
@@ -871,6 +870,10 @@ local function blocked(kind)
   return function(addon, func)
     if addon ~= "RouteScout" then return end
     log("BLOCKED", kind, tostring(func), InCombatLockdown and tostring(InCombatLockdown()) or "")
+    RouteScoutDB = RouteScoutDB or {}
+    RouteScoutDB.blocked = RouteScoutDB.blocked or {}
+    tinsert(RouteScoutDB.blocked, fmt("%s %s %s", date("%Y-%m-%d %H:%M:%S"), kind, tostring(func)))
+    while #RouteScoutDB.blocked > 30 do table.remove(RouteScoutDB.blocked, 1) end
     recordError(kind, tostring(func) .. "\n" .. (debugstack and debugstack(2, 12, 0) or ""))
   end
 end

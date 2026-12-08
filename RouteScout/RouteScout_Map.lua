@@ -26,6 +26,39 @@ local function LX(l) return 40 + (l - L0x) * LV end
 ---------------------------------------------------------------------------
 -- Pools
 ---------------------------------------------------------------------------
+-- The rows the side panel shows: the chosen one first, then the others, up to max in all.
+local NOW_MAX, NEXT_MAX = 5, 4
+local function shownRows(rows, max)
+  local out = {}
+  for _, row in ipairs(rows or {}) do if row.chosen then out[1] = row break end end
+  for _, row in ipairs(rows or {}) do
+    if not row.chosen and #out < max then out[#out + 1] = row end
+  end
+  return out
+end
+M.shownRows = shownRows
+
+local function gearIcons(b, gr, anchorRight)
+  if not rawget(b, "gi") then
+    b.gi = {}
+    for k, tex in ipairs({ "Interface\\Icons\\INV_Sword_04", "Interface\\Icons\\INV_Shield_06", "Interface\\Icons\\INV_Misc_Bag_10" }) do
+      local t = b:CreateTexture(nil, "OVERLAY"); t:SetSize(13, 13); t:SetTexture(tex)
+      local n = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); n:SetPoint("BOTTOMRIGHT", t, "BOTTOMRIGHT", 3, -2)
+      b.gi[k] = { t = t, n = n }
+    end
+  end
+  local x = -3
+  for k = 3, 1, -1 do
+    local ic, v = b.gi[k], gr and ((k == 1 and gr.weap) or (k == 2 and gr.armor) or gr.drops) or 0
+    if v > 0 then
+      ic.t:ClearAllPoints(); ic.t:SetPoint(anchorRight or "BOTTOMRIGHT", b, anchorRight or "BOTTOMRIGHT", x, anchorRight and -3 or 3); ic.t:Show()
+      ic.n:SetText(v > 1 and v or ""); ic.n:Show()
+      x = x - 17
+    else ic.t:Hide(); ic.n:Hide() end
+  end
+end
+M.gearIcons = gearIcons
+
 local function getBox(i)
   local b = boxes[i]
   if b then return b end
@@ -40,13 +73,6 @@ local function getBox(i)
   b.name = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); b.name:SetPoint("TOPLEFT", 5, -4); b.name:SetJustifyH("LEFT")
   b.lv = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); b.lv:SetPoint("TOPLEFT", b.name, "BOTTOMLEFT", 0, -1)
   b.now = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); b.now:SetPoint("TOPRIGHT", -3, -3); b.now:SetText("NOW"); b.now:SetTextColor(1, .82, 0)
-  -- gear upgrade icons (bottom right): weapon, armor, possible dungeon drops, each with a count
-  b.gi = {}
-  for k, tex in ipairs({ "Interface\\Icons\\INV_Sword_04", "Interface\\Icons\\INV_Shield_06", "Interface\\Icons\\INV_Misc_Bag_10" }) do
-    local t = b:CreateTexture(nil, "OVERLAY"); t:SetSize(13, 13); t:SetTexture(tex)
-    local n = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); n:SetPoint("BOTTOMRIGHT", t, "BOTTOMRIGHT", 3, -2)
-    b.gi[k] = { t = t, n = n }
-  end
   b:RegisterForClicks("LeftButtonUp")
   b:SetScript("OnClick", function(self) M.Click(self.id) end)
   b:SetScript("OnEnter", function(self) M.Tip(self) end)
@@ -205,8 +231,8 @@ local function draw()
   end
   for id, qs in pairs(RS.Path.planned or {}) do if not planned[id] then planned[id] = qs end end
   M.planned = planned
-  for _, r in ipairs(res and res.rows or {}) do opt[r.o.c.id] = r end
-  for _, r in ipairs(res and res.rows2 or {}) do opt[r.o.c.id] = opt[r.o.c.id] or r end
+  for _, r in ipairs(shownRows(res and res.rows, NOW_MAX)) do opt[r.o.c.id] = r end
+  for _, r in ipairs(shownRows(res and res.rows2, NEXT_MAX)) do opt[r.o.c.id] = opt[r.o.c.id] or r end
   for _, sg in ipairs(segs) do if sg.pick then onPick[sg.id] = true else onSug[sg.id] = true end end
   local showAll = not (RouteScoutDB.settings and RouteScoutDB.settings.mapPathOnly)
   local show
@@ -268,16 +294,7 @@ local function draw()
       if isOpt and not g.route then b.name:SetTextColor(.1, .1, .1); b.lv:SetTextColor(.25, .25, .25)
       else b.name:SetTextColor(.85, .9, .9); b.lv:SetTextColor(.7, .75, .75) end
       b:Show()
-      local gr = RS.Gear and RS.Gear.Opt("map") and RS.Gear.ForChunk(c, planned[c.id])
-      local x = -3
-      for k = 3, 1, -1 do
-        local ic, v = b.gi[k], gr and ((k == 1 and gr.weap) or (k == 2 and gr.armor) or gr.drops) or 0
-        if v > 0 then
-          ic.t:ClearAllPoints(); ic.t:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", x, 3); ic.t:Show()
-          ic.n:SetText(v > 1 and v or ""); ic.n:Show()
-          x = x - 17
-        else ic.t:Hide(); ic.n:Hide() end
-      end
+      gearIcons(b, RS.Gear and RS.Gear.Opt("map") and RS.Gear.ForChunk(c, planned[c.id]))
     end
   end
   -- route: numbered stops joined left to right
@@ -352,7 +369,7 @@ local function drawSide()
     local o = row.o
     local b = treeButton(r, k)
     b:ClearAllPoints(); b:SetPoint("TOPLEFT", side, "TOPLEFT", 10, y)
-    b:SetSize(fw, 32)
+    b:SetSize(fw, 27)
     local picked = row.chosen and picks[slot] == o.c.id
     b.row, b.item = slot, { id = o.c.id, name = o.c.label or o.c.name, seg = row.seg, sel = row.chosen, pick = picked, rowData = row, slot = slot }
     local mins = math.floor((o.secs + o.tr) / 60 + .5)
@@ -367,29 +384,20 @@ local function drawSide()
     local nm = o.c.label or o.c.name
     if slot == 2 and o.c.id == nowId then nm = nm .. " (the rest)" end
     b.text:SetText(fmt("%s  %s\n~%d min  -  %.1fk XP/h  -  to level %d", nm, tag or "", mins, rate / 1000, row.L1 or 0))
+    gearIcons(b, RS.Gear and RS.Gear.Opt("map") and RS.Gear.ForChunk(o.c, o.qs), "TOPRIGHT")
     b:Show()
-    y = y - 35
+    y = y - 29
   end
   local nowRows, nextRows = RS.Path.tree or {}, RS.Path.tree2 or {}
   for _, row in ipairs(nowRows) do if row.chosen then nowId = row.o.c.id end end
   if #nowRows > 0 then
     header(1, "Now:")
-    -- the one you're doing first, then up to 2 others to switch to
-    local shown = 0
-    for k, row in ipairs(nowRows) do if row.chosen then item(1, 1, row, 1); shown = 1 break end end
-    local n = 1
-    for _, row in ipairs(nowRows) do
-      if not row.chosen and n < 3 then n = n + 1; item(1, n, row, 1) end
-    end
+    for k, row in ipairs(shownRows(nowRows, NOW_MAX)) do item(1, k, row, 1) end
   end
   if #nextRows > 0 then
     y = y - 4
     header(2, "Next (your current zone part ends heading there):")
-    local n = 0
-    for _, row in ipairs(nextRows) do if row.chosen then n = 1; item(2, 1, row, 2) break end end
-    for _, row in ipairs(nextRows) do
-      if not row.chosen and n < 5 then n = n + 1; item(2, n, row, 2) end
-    end
+    for k, row in ipairs(shownRows(nextRows, NEXT_MAX)) do item(2, k, row, 2) end
   end
   local tot = M.comfortTotals
   local easy = RS.Planner.Comfort() == "easier"
@@ -436,18 +444,12 @@ end
 
 function M.Tip(b)
   local c = RS.Planner.Chunk(b.id)
-  GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
+  M.hovered = b
+  if IsAltKeyDown and IsAltKeyDown() and M.Pin then return M.Pin(b.id) end
+  GameTooltip:SetOwner(b, "ANCHOR_CURSOR")
   GameTooltip:AddLine(c.label or c.name)
   GameTooltip:AddLine(fmt("Quests here are for about levels %d-%d", c.lo, c.hi), .7, .7, .7)
-  local gr = RS.Gear and RS.Gear.Opt("map") and RS.Gear.ForChunk(c, M.planned and M.planned[c.id])
-  if gr and #gr.list > 0 then
-    GameTooltip:AddLine("Gear upgrades from following the plan here:", .4, .9, 1)
-    table.sort(gr.list, function(a, b) return (a.drop and 1 or 0) < (b.drop and 1 or 0) end)
-    for i, it in ipairs(gr.list) do
-      if i > 8 then GameTooltip:AddLine(fmt("  ...and %d more", #gr.list - 8), .7, .7, .7) break end
-      GameTooltip:AddLine(fmt("  %s  +%d%%  %s", it.link, math.floor(it.gain * 100 + .5), it.drop and ("(may drop from " .. it.src .. ")") or ("(" .. it.src .. ")")), .9, .9, .9)
-    end
-  end
+  M.GearLines(c, M.planned and M.planned[c.id])
   if c.dungeon then
     GameTooltip:AddLine(fmt("Dungeon: about 90 min including finding a group, plus picking up and handing in its %d quests.", #c.d.q), .8, .8, .8, true)
   end
@@ -477,6 +479,66 @@ function M.Tip(b)
   local picks = RS.Path.Picks()
   if picks[#picks] == b.id then GameTooltip:AddLine("Click again to unpick it.", .6, .8, 1) end
   GameTooltip:Show()
+end
+
+-- Gear upgrades in a zone tooltip (the quests the plan does there, plus possible boss drops)
+function M.GearLines(c, qs)
+  local gr = RS.Gear and RS.Gear.Opt("map") and RS.Gear.ForChunk(c, qs)
+  if not gr or #gr.list == 0 then return end
+  GameTooltip:AddLine("Gear upgrades from doing it the plan's way:", .4, .9, 1)
+  table.sort(gr.list, function(a, b) return (a.drop and 1 or 0) < (b.drop and 1 or 0) end)
+  for i, it in ipairs(gr.list) do
+    if i > 8 then GameTooltip:AddLine(fmt("  ...and %d more", #gr.list - 8), .7, .7, .7) break end
+    GameTooltip:AddLine(fmt("  %s  +%d%%  %s", it.link, math.floor(it.gain * 100 + .5), it.drop and ("(may drop from " .. it.src .. ")") or ("(" .. it.src .. ")")), .9, .9, .9)
+  end
+  GameTooltip:AddLine("Hold Alt to pin this and hover the items.", .5, .5, .5)
+end
+
+-- Alt: a pinned list of the zone's upgrades; hover an item for its real tooltip.
+local pin
+function M.Pin(id, qs)
+  local c = RS.Planner.Chunk(id)
+  local gr = c and RS.Gear and RS.Gear.ForChunk(c, qs or (M.planned and M.planned[id]))
+  GameTooltip:Hide()
+  if not gr or #gr.list == 0 then return end
+  if not pin then
+    pin = CreateFrame("Frame", nil, UIParent, "TooltipBackdropTemplate")
+    pin:SetFrameStrata("TOOLTIP"); pin:EnableMouse(true)
+    pin.title = pin:CreateFontString(nil, "OVERLAY", "GameFontNormal"); pin.title:SetPoint("TOPLEFT", 10, -8)
+    pin.lines = {}
+    pin:SetScript("OnUpdate", function(self)
+      if not self:IsMouseOver(8, -8, -8, 8) and not (GameTooltip:IsShown() and GameTooltip:IsMouseOver()) then
+        self.away = (self.away or 0) + 1
+        if self.away > 20 then self:Hide() end                 -- moved off it: close
+      else self.away = 0 end
+    end)
+  end
+  pin.title:SetText((c.label or c.name) .. ": upgrades")
+  for _, l in ipairs(pin.lines) do l:Hide() end
+  local w = 200
+  for i, it in ipairs(gr.list) do
+    local l = pin.lines[i]
+    if not l then
+      l = CreateFrame("Button", nil, pin)
+      l:SetHeight(16)
+      l.t = l:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); l.t:SetPoint("LEFT")
+      l:SetScript("OnEnter", function(self) GameTooltip:SetOwner(self, "ANCHOR_RIGHT"); GameTooltip:SetHyperlink(self.link); GameTooltip:Show() end)
+      l:SetScript("OnLeave", function() GameTooltip:Hide() end)
+      l:SetScript("OnClick", function(self) if IsModifiedClick and IsModifiedClick("CHATLINK") and ChatEdit_InsertLink then ChatEdit_InsertLink(self.link) end end)
+      pin.lines[i] = l
+    end
+    l.link = it.link
+    l:ClearAllPoints(); l:SetPoint("TOPLEFT", 10, -26 - (i - 1) * 16)
+    l.t:SetText(fmt("%s  +%d%%  %s", it.link, math.floor(it.gain * 100 + .5), it.drop and ("(may drop from " .. it.src .. ")") or ("(" .. it.src .. ")")))
+    local sw = l.t:GetStringWidth() or 200
+    l:SetWidth(math.max(sw, 50)); w = math.max(w, sw + 20)
+    l:Show()
+  end
+  pin:SetSize(w, 34 + #gr.list * 16)
+  local x, y = GetCursorPosition(); local sc = UIParent:GetEffectiveScale()
+  pin:ClearAllPoints(); pin:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x / sc - 10, y / sc + 10)
+  pin.away = 0
+  pin:Show()
 end
 
 function M.TipRow(b)
@@ -519,9 +581,12 @@ end
 function M.TreeTip(b)
   local it = b.item
   local row = it.rowData
+  M.hovered = b
+  if IsAltKeyDown and IsAltKeyDown() and M.Pin then return M.Pin(it.id, row and row.o.qs) end
   GameTooltip:SetOwner(b, "ANCHOR_LEFT")
   local c = RS.Planner.Chunk(it.id)
   GameTooltip:AddLine(c and (c.label or c.name) or it.name)
+  if c and row then M.GearLines(c, row.o.qs) end
   if c then GameTooltip:AddLine(fmt("Quests here are for about levels %d-%d", c.lo, c.hi), .7, .7, .7) end
   if row then
     local o = row.o
@@ -654,24 +719,25 @@ local function build()
     b:SetScript("OnLeave", function() GameTooltip:Hide() end)
     return b
   end
-  local gl = function() return (RS.Planner.Group() == "skip") and "Group (elite) quests: skip" or "Group (elite) quests: include if worth it" end
-  local gb = button(gl(), 10, 68, "Elite quests need a group or take ~3x as long solo. Include: the plan keeps them only when they're worth that time. Skip: never plans them.", function(self)
-    RS.Planner.SetGroup(RS.Planner.Group() == "skip" and "include" or "skip")
-    self:SetText(gl()); RS.Path.DB().sugg = nil; replan(); M.ComputeComfort()
-  end)
-  gb:SetWidth(268)
-  local bl = function() return (RS.Planner.Buy() == "no") and "Quests needing bought items: skip" or "Quests needing bought items: include" end
-  local bb = button(bl(), 10, 98, "Some quests need crafted goods (bars, cloth, potions...). Include: the plan counts them and the guide reminds you at auction house towns and mailboxes (a bank alt can send them). Skip: leave them out.", function(self)
-    RS.Planner.SetBuy(RS.Planner.Buy() == "no" and "yes" or "no")
-    self:SetText(bl()); RS.Path.DB().sugg = nil; replan(); M.ComputeComfort()
-  end)
-  bb:SetWidth(268)
-  local dl = function() return (RS.Planner.Dungeons() == "never") and "Dungeons: never" or "Dungeons: suggest when worth it" end
-  local db_ = button(dl(), 10, 128, "Dungeons are priced like zones: ~90 min a run (incl. finding a group) plus getting and handing in their quests. Suggest: they go in your plan when they beat questing. Never: leave them out.", function(self)
-    RS.Planner.SetDungeons(RS.Planner.Dungeons() == "never" and "suggest" or "never")
-    self:SetText(dl()); RS.Path.DB().sugg = nil; replan(); M.ComputeComfort()
-  end)
-  db_:SetWidth(268)
+  -- plan options as checkboxes (changing one replans)
+  local function option(y, text, tip, get, set)
+    local c = CreateFrame("CheckButton", nil, side, "UICheckButtonTemplate")
+    c:SetSize(22, 22); c:SetPoint("BOTTOMLEFT", 8, y)
+    local t = side:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); t:SetPoint("LEFT", c, "RIGHT", 2, 0); t:SetText(text)
+    c:SetChecked(get())
+    c:SetScript("OnClick", function(self) set(self:GetChecked() and true or false); RS.Path.DB().sugg = nil; replan(); M.ComputeComfort() end)
+    c:SetScript("OnEnter", function(self) GameTooltip:SetOwner(self, "ANCHOR_TOP"); GameTooltip:AddLine(text, 1, 1, 1); GameTooltip:AddLine(tip, .9, .9, .9, true); GameTooltip:AddLine("Changing this replans your route.", 1, .82, 0, true); GameTooltip:Show() end)
+    c:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  end
+  option(118, "Suggest dungeons when they're worth it",
+    "Dungeons are priced like zones: ~90 min a run (incl. finding a group) plus getting and handing in their quests. They go in your plan when they beat questing.",
+    function() return RS.Planner.Dungeons() ~= "never" end, function(v) RS.Planner.SetDungeons(v and "suggest" or "never") end)
+  option(96, "Include quests that need bought items",
+    "Some quests need crafted goods (bars, cloth, potions...). The plan counts them and the guide reminds you at auction house towns and mailboxes (a bank alt can send them).",
+    function() return RS.Planner.Buy() ~= "no" end, function(v) RS.Planner.SetBuy(v and "yes" or "no") end)
+  option(74, "Include group (elite) quests when worth it",
+    "Elite quests need a group or take ~3x as long solo. The plan keeps them only when they're worth that time.",
+    function() return RS.Planner.Group() ~= "skip" end, function(v) RS.Planner.SetGroup(v and "include" or "skip") end)
   button("Refresh", 10, 38, "Plan again from where you are now (keeps your picks).", function() RS.Path.DB().sugg = nil; replan() end)
   button("Clear picks", 148, 38, "Drop all your picks and go back to the suggested path.", function() RS.Path.ClearPicks(); replan() end)
   button("Reset plan", 10, 8, "Start over: clear your picks, forget the old plan, and plan fresh from where you are.", function()
@@ -685,6 +751,15 @@ local function build()
     M.Draw()
   end)
   frame:SetScript("OnShow", function() M.Draw() end)
+  frame:RegisterEvent("MODIFIER_STATE_CHANGED")
+  frame:SetScript("OnEvent", function(_, ev, key, down)
+    if ev == "MODIFIER_STATE_CHANGED" and down == 1 and (key == "LALT" or key == "RALT") then
+      local h = M.hovered
+      if h and type(h.IsVisible) == "function" and h:IsVisible() and h:IsMouseOver() then
+        if h.item then M.Pin(h.item.id, h.item.rowData and h.item.rowData.o.qs) elseif h.id then M.Pin(h.id) end
+      end
+    end
+  end)
   if RS.Gear then
     local queued
     RS.Gear.OnChange = function()
