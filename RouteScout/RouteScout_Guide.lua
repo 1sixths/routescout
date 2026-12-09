@@ -104,6 +104,12 @@ end
 -- Is one action done, given a fresh read of the quest log?
 local function actionDone(a, log)
   if a.k == "note" then return true end
+  if a.k == "dungeon" and a.dgid then
+    -- a run for its final boss (no quests, or out-leveled): done once the boss is down
+    local killed = RS.Path and RS.Path.BossDown and RS.Path.BossDown(a.dgid)
+    if killed then return true end
+    if not a.qs or #a.qs == 0 then return false end
+  end
   if a.k == "dungeon" then
     -- done when every quest of the run has its objectives done (or is handed in)
     for _, q in ipairs(a.qs or { a.q }) do

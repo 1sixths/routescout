@@ -343,10 +343,36 @@ end
 -- A dungeon now: its quests you can do (earlier quests done, not grey), their XP, the run's kill
 -- XP (shared with the group), and the time: the run (incl. finding a group) plus getting the
 -- quests that start outside (on the way here, or a trip from the entrance) and handing them in.
+-- When a dungeon fits, by its final boss's level: from boss - 3 (boss - 1 if you'd rather stay at
+-- or below your level; +1 more if some elite is well above the boss) up to boss + 4. From boss + 5
+-- you've out-leveled it: a quick solo detour, for Legacy, loot or the fun of it.
+function P.DungeonWindow(d)
+  local b = d.boss and d.boss.lvl or d.hi
+  local start = b - ((curComf() == "easier") and 1 or 3)
+  if d.emax and d.emax > b + 3 then start = start + 1 end
+  return start, b + 4, b
+end
+local function soloSecs(over) return over >= 10 and 25 * 60 or (over >= 5 and 40 * 60 or 60 * 60) end
+
 local function dungeonOffer(dc, s)
   local d = dc.d
   local wanted = P.want and P.want[dc.id]
-  if (DUNG == "never" and not wanted) or s.L < d.lo - 2 or s.L > d.hi + 2 then return nil end
+  local start, top, bossL = P.DungeonWindow(d)
+  if wanted and s.L > top then
+    -- out-leveled: a solo run there and back; only quests you're still carrying come along
+    local qs, qx = {}, 0
+    for _, q in ipairs(d.q) do
+      if s.inLog and s.inLog[q.q] and not isDone(s, q.q) then qs[#qs + 1] = q.q; qx = qx + qxp(q.xp, q.ql, s.L) end
+    end
+    local pc = CHBYID[s.pos]
+    local from = pc and cworld(pc, "x")
+    local ent = cworld(dc, "e")
+    local trip = (from and ent) and 2 * ttime(from, ent, s) or 1800
+    dc.solo = s.L - bossL
+    return soloSecs(s.L - bossL) + trip, math.floor(qx + 0.5), qs, {}
+  end
+  dc.solo = nil
+  if (DUNG == "never" and not wanted) or s.L < start - (wanted and 0 or 1) or s.L > top then return nil end
   local La = s.L + 1
   local cand, ok, skipped = {}, {}, {}
   for _, q in ipairs(d.q) do

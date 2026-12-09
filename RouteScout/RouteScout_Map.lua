@@ -752,7 +752,7 @@ local function build()
   button("Start over", 148, 38, "Drop all your picks and plan fresh from where you are. Asks first.", function()
     if StaticPopupDialogs and StaticPopup_Show then
       StaticPopupDialogs.ROUTESCOUT_STARTOVER = StaticPopupDialogs.ROUTESCOUT_STARTOVER or {
-        text = "Start over? Your zone picks are dropped and the route is planned fresh from where you are.",
+        text = "Start over? Your zone picks are dropped and the route is planned fresh from where you are. Your dungeon checks stay.",
         button1 = YES or "Yes", button2 = NO or "No", timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
         OnAccept = function() RS.Path.Reset(); RS.Path.fromHere = true; replan(); M.ComputeComfort() end,
       }
@@ -842,7 +842,14 @@ local function dgTip(row)
   local dd = c.d
   GameTooltip:SetOwner(row, "ANCHOR_CURSOR")
   GameTooltip:AddLine(dd.name, 1, 1, 1)
-  GameTooltip:AddLine(fmt("Levels %d-%d", dd.lo, dd.hi), .7, .7, .7)
+  local st, top, bossL = RS.Planner.DungeonWindow(dd)
+  if dd.boss then GameTooltip:AddLine(fmt("Final boss: %s, level %d%s", dd.boss.name, dd.boss.lvl, dd.boss.guess and " (best guess)" or ""), .8, .8, .8) end
+  if dd.mlo then GameTooltip:AddLine(fmt("Mobs %d-%d", dd.mlo, dd.mhi), .7, .7, .7) end
+  if #dd.q > 0 then GameTooltip:AddLine(fmt("Quests for about levels %d-%d", dd.lo, dd.hi), .7, .7, .7)
+  else GameTooltip:AddLine("No quests here for your faction: a run for its boss and loot.", .7, .7, .7, true) end
+  local L = UnitLevel("player")
+  if L > top then GameTooltip:AddLine(fmt("You've out-leveled it (%d levels over the boss): a quick solo detour, no real XP.", L - bossL), 1, .8, .4, true)
+  else GameTooltip:AddLine(fmt("Fits your route from level %d%s.", st, (RS.Planner.Comfort() == "easier") and " (staying at or below your level)" or ""), .7, .7, .7, true) end
   local delta = RS.Path.dgDelta and RS.Path.dgDelta[c.id]
   if RS.Path.Wants()[c.id] then GameTooltip:AddLine("Checked: your plan fits this run in.", .4, 1, .4, true)
   elseif delta then
@@ -899,8 +906,8 @@ function M.DrawDungeons()
     if t and t.need and t.need > 0 then extra = t.done and "  |cff40ff40(Legacy done)|r" or fmt("  |cffffd100(Legacy %d/%d)|r", t.have or 0, t.need) end
     header(fmt("%s  (%d-%d)%s", tier[1], tier[2], tier[3], extra))
     for _, c in ipairs(list) do
-      local mid = (c.d.lo + c.d.hi) / 2
-      if ((mid <= 25 and 1) or (mid <= 45 and 2) or 3) == ti then
+      local _, _, bl = RS.Planner.DungeonWindow(c.d)
+      if ((bl <= 25 and 1) or (bl <= 45 and 2) or 3) == ti then
         n = n + 1
         local r = dgRows[n]
         if not r then r = CreateFrame("Frame", nil, content2); r:SetSize(DG_W - 40, 20); dgRows[n] = r end
@@ -921,14 +928,21 @@ function M.DrawDungeons()
         r.c = c
         r.cb:Show(); r.t:Show(); r.d:Show()
         r.cb:SetChecked(wants[c.id] and true or false)
-        local inRange = c.d.hi >= L and c.d.lo <= L + 6
+        local wst, wtop = RS.Planner.DungeonWindow(c.d)
+        local inRange = L >= wst - 2 and L <= wtop
+        local inRoute = false
+        for _, sg in ipairs(RS.Path.Segments()) do if sg.id == c.id then inRoute = true end end
         local tag = ""
         local tierName, done = RS.Legacy and RS.Legacy.Needs and RS.Legacy.Needs(c.d.name)
         if tierName and not done then tag = " |cffffd100L|r" end
-        r.t:SetText(fmt("%s%s |cff888888%d-%d|r", c.d.name, tag, c.d.lo, c.d.hi))
-        r.t:SetTextColor(inRange and 1 or .55, inRange and 1 or .55, inRange and 1 or .55)
+        local _, _, bl2 = RS.Planner.DungeonWindow(c.d)
+        r.t:SetText(fmt("%s%s |cff888888boss %d|r", c.d.name, tag, bl2))
+        local lit = inRange or wants[c.id] or (L > wtop and delta)
+        r.t:SetTextColor(lit and 1 or .55, lit and 1 or .55, lit and 1 or .55)
         local delta = RS.Path.dgDelta and RS.Path.dgDelta[c.id]
-        if wants[c.id] then r.d:SetText("|cff40ff40in plan|r")
+        if wants[c.id] then r.d:SetText("|cff4da6ffyour pick|r")
+        elseif inRoute then r.d:SetText("|cff40ff40suggested|r")
+        elseif L > wtop and delta then r.d:SetText(fmt("|cff999999+%d min, no XP|r", math.floor(delta / 60 + .5)))
         elseif not inRange then r.d:SetText("")
         elseif delta then r.d:SetText(delta <= 0 and fmt("|cff40ff40-%d min|r", math.floor(-delta / 60 + .5)) or fmt("|cff999999+%d min|r", math.floor(delta / 60 + .5)))
         else r.d:SetText("|cff666666...|r") end
@@ -960,7 +974,7 @@ function M.ToggleDungeons()
       GameTooltip:AddLine("A dungeon quest normally goes in only if its XP pays for the trip to pick it up. With this on, a quest whose reward is a good upgrade for you goes in too.", .9, .9, .9, true); GameTooltip:Show() end)
     up:SetScript("OnLeave", function() GameTooltip:Hide() end)
     local help = dg:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall"); help:SetPoint("TOPLEFT", 12, -52); help:SetWidth(DG_W - 24); help:SetJustifyH("LEFT")
-    help:SetText("Check a dungeon to add it to your plan. Green: saves time on your plan. |cffffd100L|r: still needed for a Legacy challenge.")
+    help:SetText("Check a dungeon to add it to your plan (your pick). Suggested: the plan added it because it saves time. |cffffd100L|r: still needed for a Legacy challenge.")
     local sf = CreateFrame("ScrollFrame", nil, dg, "UIPanelScrollFrameTemplate")
     sf:SetPoint("TOPLEFT", 8, -80); sf:SetPoint("BOTTOMRIGHT", -28, 8)
     local c2 = CreateFrame("Frame", nil, sf); c2:SetSize(DG_W - 40, 800); sf:SetScrollChild(c2)

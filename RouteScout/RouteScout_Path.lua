@@ -115,7 +115,7 @@ local function fitPlan(s, d, info0)
           local p = base.best.path[k]
           local L = p and p.L1 or s.L
           local from = p and p.id ~= "grind" and P.ChunkExit(p.id) or (k == 0 and info0.world) or nil
-          if from and L >= (dc.d.lo or 1) - 1 and L <= (dc.d.hi or 60) + 1 then
+          if from and L >= (P.DungeonWindow(dc.d)) then          -- out-leveled is fine too: a solo detour
             local tt = RS.Travel.Time(from, ent, { L = L, fps = s.fps })
             -- later is better when the zone parts before it finish chains into its quests
             if tt and P.routeRate and P.routeRate > 0 then
@@ -202,7 +202,14 @@ function Path.ComputeDungeonDeltas()
     local base = fitPlan(s, d, info0) or P.Plan(s, d.picks, d.sugg)
     local out = {}
     for _, c in ipairs(P.Chunks()) do
-      if c.dungeon and c.d and c.d.hi >= s.L and c.d.lo <= s.L + 6 and not baseWant[c.id] then
+      local inWin, legacyDetour = false, false
+      if c.dungeon and c.d then
+        local st, top = P.DungeonWindow(c.d)
+        local tier, ldone = RS.Legacy and RS.Legacy.Needs and RS.Legacy.Needs(c.d.name)
+        inWin = s.L >= st - 2 and s.L <= top
+        legacyDetour = s.L > top and tier and not ldone
+      end
+      if c.dungeon and c.d and (inWin or legacyDetour) and not baseWant[c.id] then
         local w = {}
         for k in pairs(baseWant) do w[k] = true end
         w[c.id] = true
@@ -220,6 +227,30 @@ function Path.ComputeDungeonDeltas()
     if RS.Map and RS.Map.DrawDungeons then pcall(RS.Map.DrawDungeons) end
   end)
 end
+
+-- Final bosses you've killed (this character): finishes a run with no quests, and unchecks a
+-- dungeon you checked.
+function Path.BossDown(id) local k = db().bossDown; return k and k[id] end
+local bossFrame = CreateFrame("Frame")
+bossFrame:RegisterEvent("ENCOUNTER_END")
+bossFrame:SetScript("OnEvent", function(_, _, encID, encName, diff, size, success)
+  if success ~= 1 and success ~= true then return end
+  if issecretvalue and issecretvalue(encName) then return end
+  local d = db()
+  for _, c in ipairs(P.Chunks()) do
+    if c.dungeon and c.d and c.d.boss and c.d.boss.name == encName then
+      d.bossDown = d.bossDown or {}
+      d.bossDown[c.id] = true
+      plog("BOSS", c.id, encName)
+      if d.want and d.want[c.id] then
+        d.want[c.id] = nil
+        RS.Say("%s", c.d.name .. " done: removed from your plan.")
+        Path.reason = "want"
+        C_Timer.After(2, function() Path.Recalc() end)
+      end
+    end
+  end
+end)
 
 -- Dungeons you want to do (checked in the dungeon list)
 function Path.Wants() return db().want or {} end
@@ -634,9 +665,20 @@ function Path.Route()
             end
           end
         end
-        if runQ then
-          acts[#acts + 1] = { map = d.e[1], x = d.e[2], y = d.e[3], actions = { { k = "dungeon", q = runQ, qs = all, quest = d.name, work = 90 * 60,
-            text = string.format("Run %s (~90 min incl. finding a group) for %s", d.name, table.concat(names, ", ")), map = d.e[1], x = d.e[2], y = d.e[3] } } }
+        do
+          local _, _, bossL = P.DungeonWindow(d)
+          local over = (seg.L0 or 0) - bossL
+          local solo = over >= 5
+          local mins = solo and (over >= 10 and 25 or 40) or 90
+          local boss = d.boss and d.boss.name
+          local tier, ldone = RS.Legacy and RS.Legacy.Needs and RS.Legacy.Needs(d.name)
+          local why = {}
+          if #names > 0 then why[#why + 1] = "for " .. table.concat(names, ", ") end
+          if boss then why[#why + 1] = "final boss: " .. boss .. ((tier and not ldone) and " (needed for Legacy)" or "") end
+          acts[#acts + 1] = { map = d.e[1], x = d.e[2], y = d.e[3], actions = { { k = "dungeon", q = runQ or 0, qs = all, quest = d.name, work = mins * 60,
+            dgid = c.id, boss = boss,
+            text = string.format("Run %s (%s) %s", d.name, solo and string.format("solo, ~%d min: you're %d levels over", mins, over) or "~90 min incl. finding a group",
+              table.concat(why, "; ")), map = d.e[1], x = d.e[2], y = d.e[3] } } }
         end
         shown = shown + 1
         local first = #steps + 1
@@ -1171,6 +1213,11 @@ local function sectionWatch()
   if d.lastDone == sg.id then return end
   d.lastDone = sg.id
   plog("SECTION", sg.id)
+  if d.want and d.want[sg.id] then
+    d.want[sg.id] = nil
+    local c = P.Chunk(sg.id)
+    RS.Say("%s", ((c and c.d and c.d.name) or sg.id) .. " done: removed from your plan.")
+  end
   Path.reason = "section done"
   Path.Recalc()
 end
