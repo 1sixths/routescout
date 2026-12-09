@@ -160,11 +160,43 @@ function Path.Recalc(cb)
   local auto = AUTO[why]
   local oldNow = d.segs and d.segs[1] and d.segs[1].id
   Path.fromHere = nil
+  local info0 = Path.CharacterInfo and Path.CharacterInfo() or {}
   P.Run(function()
-    local res = P.Plan(s, d.picks, d.sugg)
+    local res
+    -- A dungeon you picked, fitted into your questing: plan your zones as usual, then put the
+    -- run after the zone part that leaves you nearest its entrance (once you're its level).
+    local dg = d.picks[1]
+    local fit = type(dg) == "string" and dg:find("^dg:") and not (RouteScoutDB.settings and RouteScoutDB.settings.dungeonFit == false)
+    if fit then
+      local dc = P.Chunk(dg)
+      local base = P.Plan(s, {}, d.sugg)
+      local ent = dc and dc.d and RS.Solve and RS.Solve.World(dc.d.e[1], dc.d.e[2], dc.d.e[3])
+      local bestK, bestT
+      if ent and RS.Travel then
+        for k = 0, math.min(3, #base.best.path) do
+          local p = base.best.path[k]
+          local L = p and p.L1 or s.L
+          local from = p and P.ChunkExit(p.id) or info0.world
+          if p and p.id == "grind" then from = nil end
+          if from and L >= (dc.d.lo or 1) - 1 then
+            local tt = RS.Travel.Time(from, ent, { L = L, fps = s.fps })
+            if tt and (not bestT or tt < bestT - 60) then bestK, bestT = k, tt end
+          end
+        end
+      end
+      if bestK and bestK > 0 then
+        local pp = {}
+        for k = 1, bestK do pp[k] = base.best.path[k].id end
+        pp[bestK + 1] = dg
+        for i = 2, #d.picks do pp[bestK + i] = d.picks[i] end
+        res = P.Plan(s, pp, d.sugg)
+        if res.picked and res.picked[bestK + 1] then res.fitK = bestK else res = nil end
+      end
+    end
+    res = res or P.Plan(s, d.picks, d.sugg)
     res.tree = res.rows
     local newNow = res.best.path[1] and res.best.path[1].id
-    if auto and oldNow and newNow and newNow ~= oldNow and not d.picks[1] and not autoSwitch() then
+    if auto and oldNow and newNow and newNow ~= oldNow and not d.picks[1] and not res.fitK and not autoSwitch() then
       local alt = P.Plan(s, { oldNow }, d.sugg)
       if alt and alt.picked and alt.picked[1] then
         alt.tree = alt.rows
@@ -196,14 +228,16 @@ end
 function Path.Apply(res, why, s, d)
   d = d or db()
     -- Picks the plan couldn't use any more (finished, or nothing left there) are dropped.
-    local keep = {}
-    for i = 1, res.from do keep[i] = (res.picked[i] and d.picks[i]) or false end
-    while #keep > 0 and not keep[#keep] do keep[#keep] = nil end
-    d.picks = keep
+    if not res.fitK then
+      local keep = {}
+      for i = 1, res.from do keep[i] = (res.picked[i] and d.picks[i]) or false end
+      while #keep > 0 and not keep[#keep] do keep[#keep] = nil end
+      d.picks = keep
+    end
     local segs, sugg = {}, {}
     for i = 1, #res.best.path do
       local p = res.best.path[i]
-      local seg = { id = p.id, name = p.name, z = p.z, L0 = p.L0, L1 = p.L1, min = p.min, n = p.n, qs = p.qs, stretch = p.stretch, pick = res.picked[i] == true }
+      local seg = { id = p.id, name = p.name, z = p.z, L0 = p.L0, L1 = p.L1, min = p.min, n = p.n, qs = p.qs, stretch = p.stretch, pick = (res.fitK and p.id == d.picks[1]) or (not res.fitK and res.picked[i] == true) }
       segs[#segs + 1] = seg
       if i > res.from then sugg[#sugg + 1] = seg end
     end
@@ -467,7 +501,21 @@ function Path.Route()
     end
   end
   local shown = 0
-  for _, seg in ipairs(d.segs) do
+  -- A dungeon later on the route: its quests that start in a zone part you do before it are
+  -- picked up there (on the way), not on a separate trip.
+  local dgAhead, preDone = nil, {}
+  for i, sg in ipairs(d.segs) do
+    local c = P.Chunk(sg.id)
+    if c and c.dungeon then
+      if i > 1 then
+        local qs = {}
+        for _, q in ipairs(sg.qs or {}) do qs[q] = true end
+        dgAhead = { idx = i, d = c.d, qs = qs, name = c.d.name }
+      end
+      break
+    end
+  end
+  for segIdx, seg in ipairs(d.segs) do
     if shown >= SHOW_SEGMENTS then break end
     if seg.id == "grind" then
       steps[#steps + 1] = { zone = "Anywhere", t = t, level = seg.L0, actions = {
@@ -491,7 +539,7 @@ function Path.Route()
         for _, q in ipairs(d.q) do
           if qset[q.q] then
             local nm = P.QuestName(q.q) or "?"
-            if q.pick and not log0[q.q] then
+            if q.pick and not log0[q.q] and not preDone[q.q] then
               acts[#acts + 1] = { map = q.pick[1], x = q.pick[2], y = q.pick[3], actions = { { k = "pickup", q = q.q, quest = nm, before = runQ,
                 text = string.format("Pick up '%s' (dungeon quest: %s)", nm, d.name), map = q.pick[1], x = q.pick[2], y = q.pick[3] } } }
             end
@@ -759,6 +807,17 @@ function Path.Route()
           local fp = P.FlightMaster(f)
           if fp then
             here[#here + 1] = { k = "fp", q = 0, quest = "", node = f, text = string.format("Get the %s flight path (talk to the flight master)", fp.name), map = fp.ui, x = fp.x, y = fp.y }
+          end
+        end
+        if dgAhead and segIdx < dgAhead.idx then
+          local okL, lg = pcall(RS.ReadQuestLog)
+          lg = okL and lg or {}
+          for _, q in ipairs(dgAhead.d.q) do
+            if dgAhead.qs[q.q] and q.pick and not preDone[q.q] and not lg[q.q] and q.pick[1] == eu[1] then
+              preDone[q.q] = true
+              here[#here + 1] = { k = "pickup", q = q.q, quest = P.QuestName(q.q) or "?", map = q.pick[1], x = q.pick[2], y = q.pick[3],
+                text = string.format("Pick up '%s' (for %s, later)", P.QuestName(q.q) or "?", dgAhead.name) }
+            end
           end
         end
         -- the section itself: ordered live for where you are and what you've done/are carrying

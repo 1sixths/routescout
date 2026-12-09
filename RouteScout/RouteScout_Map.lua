@@ -27,7 +27,7 @@ local function LX(l) return 40 + (l - L0x) * LV end
 -- Pools
 ---------------------------------------------------------------------------
 -- The rows the side panel shows: the chosen one first, then the others, up to max in all.
-local NOW_MAX, NEXT_MAX = 5, 4
+local NOW_MAX, NEXT_MAX = 5, 3
 local function shownRows(rows, max)
   local out = {}
   for _, row in ipairs(rows or {}) do if row.chosen then out[1] = row break end end
@@ -733,6 +733,10 @@ local function build()
     "When something changes the best route (a level-up, logging in...), RouteScout asks before switching your zone part. Check this to switch right away instead.",
     function() return RouteScoutDB.settings and RouteScoutDB.settings.autoSwitch end,
     function(v) RouteScoutDB.settings = RouteScoutDB.settings or {}; RouteScoutDB.settings.autoSwitch = v end)
+  option(162, "Fit a picked dungeon into my questing",
+    "On: the run goes where your route passes closest to the dungeon, and its quests are picked up in the zones you're questing in anyway. Off: a trip just for its quests, then the run.",
+    function() return not (RouteScoutDB.settings and RouteScoutDB.settings.dungeonFit == false) end,
+    function(v) RouteScoutDB.settings = RouteScoutDB.settings or {}; RouteScoutDB.settings.dungeonFit = v and true or false end)
   option(118, "Suggest dungeons when they're worth it",
     "Dungeons are priced like zones: ~90 min a run (incl. finding a group) plus getting and handing in their quests. They go in your plan when they beat questing.",
     function() return RS.Planner.Dungeons() ~= "never" end, function(v) RS.Planner.SetDungeons(v and "suggest" or "never") end)

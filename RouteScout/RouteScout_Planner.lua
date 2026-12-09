@@ -1020,6 +1020,9 @@ end
 
 -- How to get from section end `posKey` to section c at level L with flight paths fps:
 -- nil (walk) or { from = flight node, to = flight node } plus each node's map position.
+-- Where a zone part ends (world position), for fitting a dungeon in after it
+function P.ChunkExit(id) local c = CHBYID[id]; return c and cworld(c, "x") end
+
 function P.TravelHow(posKey, L, fps, c)
   local sp = L < 40 and "7" or "10"
   local T = W.travel
