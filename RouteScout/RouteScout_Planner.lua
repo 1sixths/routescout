@@ -335,6 +335,8 @@ local function offer(c, s, minQ)
       secs = secs + w.p * (w.t or 300)
     end
   end
+  -- quests that lead to a dungeon you checked count the XP they unlock there too
+  if P.chainBonus then for _, q in ipairs(qs) do qx = qx + (P.chainBonus[q] or 0) end end
   return secs, math.floor(qx + c.kr * secs * mobxp(s.L) * killf(c, s.L) * XR / c.mob + 0.5), qs, stretch
 end
 
@@ -343,59 +345,65 @@ end
 -- quests that start outside (on the way here, or a trip from the entrance) and handing them in.
 local function dungeonOffer(dc, s)
   local d = dc.d
-  if DUNG == "never" or s.L < d.lo - 2 or s.L > d.hi + 2 then return nil end
+  local wanted = P.want and P.want[dc.id]
+  if (DUNG == "never" and not wanted) or s.L < d.lo - 2 or s.L > d.hi + 2 then return nil end
   local La = s.L + 1
-  local qs, qx, ok = {}, 0, {}
+  local cand, ok, skipped = {}, {}, {}
   for _, q in ipairs(d.q) do
     local held = s.inLog and s.inLog[q.q]
     if not isDone(s, q.q) and q.req <= La and q.ql >= s.L - 5 then
-      local good = true
+      local good, need = true, nil
       if not held then
         if #q.pre > 0 then
           good = false
           for _, p in ipairs(q.pre) do if isDone(s, p) or ok[p] then good = true break end end
+          if not good then need = q.pre[1] end
         end
-        for _, p in ipairs(q.preg) do if not (isDone(s, p) or ok[p]) then good = false end end
+        for _, p in ipairs(q.preg) do if not (isDone(s, p) or ok[p]) then good = false; need = need or p end end
       end
-      if good then ok[q.q] = true; qs[#qs + 1] = q.q; qx = qx + qxp(q.xp, q.ql, s.L) end
+      if good then ok[q.q] = true; cand[#cand + 1] = q
+      else skipped[#skipped + 1] = { q = q.q, why = "needs", pre = need } end
     end
   end
-  if #qs < 2 then return nil end
-  local extra = 0
-  local nf = 0
-  for _ in pairs(s.fps or {}) do nf = nf + 1 end
-  local ekey = dc.id .. "|" .. tostring(s.pos) .. "|" .. table.concat(qs, ",") .. "|" .. nf .. (s.L < 40 and "s" or "f")
-  if DTC[ekey] then extra = DTC[ekey]
-  elseif RS.Travel and RS.Solve then
-    local pc = CHBYID[s.pos]
-    local from = pc and cworld(pc, "x")
-    local ent = cworld(dc, "e")
-    local ctx = { L = s.L, fps = s.fps }
-    local seen = {}
-    for _, q in ipairs(d.q) do
-      if ok[q.q] and not (s.inLog and s.inLog[q.q]) then
-        for _, which in ipairs({ "pick", "turn" }) do
-          local p = q[which]
-          local key = p and (which .. p[1] .. ":" .. math.floor(p[2] / 5) .. ":" .. math.floor(p[3] / 5))
-          if p and not seen[key] then
-            seen[key] = true
-            local w = RS.Solve.World(p[1], p[2], p[3])
-            if w and ent then
-              local cost
-              if which == "pick" then
-                cost = 2 * ttime(ent, w, s)
-                if from then cost = math.min(cost, ttime(from, w, s) + ttime(w, ent, s) - ttime(from, ent, s)) end
-              else
-                cost = ttime(ent, w, s)          -- on your way out, toward what's next
-              end
-              extra = extra + math.max(30, cost)
+  -- what each quest adds to the trip: getting its pickup (cheapest from where you are or from
+  -- the entrance) and its turn-in on the way out
+  local pc = CHBYID[s.pos]
+  local from = pc and cworld(pc, "x")
+  local ent = cworld(dc, "e")
+  local seen = {}
+  local rate = math.max(s.xbar or 0, (P.routeRate or 0) * 0.9)
+  local upg = RouteScoutDB and RouteScoutDB.settings and RouteScoutDB.settings.dgUpgrades
+  local qs, qx, extra = {}, 0, 0
+  for _, q in ipairs(cand) do
+    local cost = 0
+    if RS.Travel and RS.Solve and ent and not (s.inLog and s.inLog[q.q]) then
+      for _, which in ipairs({ "pick", "turn" }) do
+        local p = q[which]
+        local key = p and (which .. p[1] .. ":" .. math.floor(p[2] / 5) .. ":" .. math.floor(p[3] / 5))
+        if p and not seen[key] then
+          seen[key] = true
+          local w = RS.Solve.World(p[1], p[2], p[3])
+          if w then
+            local c
+            if which == "pick" then
+              c = 2 * ttime(ent, w, s)
+              if from then c = math.min(c, ttime(from, w, s) + ttime(w, ent, s) - ttime(from, ent, s)) end
+            else
+              c = ttime(ent, w, s)
             end
+            cost = cost + math.max(30, c)
           end
         end
       end
     end
+    local x = qxp(q.xp, q.ql, s.L)
+    local worth = cost <= 120 or rate <= 0 or x / cost >= rate
+      or (upg and RS.Gear and RS.Gear.QuestHasUpgrade and RS.Gear.QuestHasUpgrade(q.q))
+    if worth then qs[#qs + 1] = q.q; qx = qx + x; extra = extra + cost
+    else skipped[#skipped + 1] = { q = q.q, why = "far", extra = cost } end
   end
-  DTC[ekey] = extra
+  if #qs < 2 and not wanted then return nil end
+  dc.skipped = skipped
   local secs = DUNGEON_SECS + extra
   return secs, math.floor(qx + mobxp(s.L) * XR * 75 + 0.5), qs, {}
 end
@@ -877,6 +885,29 @@ end
 -- quick rough finish to 60 for the hours estimate.
 function P.Plan(s, picks, prev)
   P.notWorth = {}
+  P.chainBonus = nil
+  for id in pairs(P.want or {}) do
+    local dc = CHBYID[id]
+    if dc and dc.d then
+      for _, q in ipairs(dc.d.q) do
+        if not isDone(s, q.q) and #q.pre > 0 then
+          -- the steps before it (up to 3 back) share its XP
+          local chain, cur = {}, q.pre[1]
+          for _ = 1, 3 do
+            if not cur or isDone(s, cur) then break end
+            chain[#chain + 1] = cur
+            local p1 = P.Prereqs(cur)
+            cur = type(p1) == "table" and p1[1] or p1
+          end
+          if #chain > 0 then
+            P.chainBonus = P.chainBonus or {}
+            local share = qxp(q.xp, q.ql, s.L) / #chain
+            for _, cq in ipairs(chain) do P.chainBonus[cq] = (P.chainBonus[cq] or 0) + share end
+          end
+        end
+      end
+    end
+  end
   budgetStart = debugprofilestop and debugprofilestop()
   picks = picks or {}
   -- "Now": what to do from where you are (your pick, or the suggestion), with alternatives
@@ -938,6 +969,7 @@ function P.Plan(s, picks, prev)
     end
   end
   if t0 then P.plannedMs = debugprofilestop() - t0 end
+  if cur.t and cur.t > (s.t or 0) then P.routeRate = (P.XPToSixty(s.L, s.X) - P.XPToSixty(cur.L, cur.X)) / (cur.t - (s.t or 0)) end
   return { best = cur, from = from, picked = picked, rows = nowRows, rows2 = nextRows, start = s, root = s, planned = planned }
 end
 

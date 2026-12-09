@@ -873,3 +873,20 @@ ui:SetScript("OnEvent", function(_, ev)
     G.MarkBags()
   end
 end)
+
+-- Does this quest reward a good upgrade for you? (Only items the game has already loaded; asks
+-- for the rest, so the next plan knows.)
+function G.QuestHasUpgrade(q)
+  local R = _G.RouteScoutRewards
+  local ids = R and R.quests and R.quests[q]
+  if not ids then return false end
+  for _, id in ipairs(ids) do
+    local _, link = GetItemInfo(id)
+    if link then
+      if G.IsGoodUpgrade(link) then return true end
+    else
+      G.WithItem(id, function() end)
+    end
+  end
+  return false
+end

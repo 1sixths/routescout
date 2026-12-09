@@ -86,6 +86,70 @@ local function plog(...) if RS.Log then RS.Log(...) end end
 -- Re-plan now (in slices); cb(plan) afterwards. The guide is rebuilt from the result. A request
 -- made while planning runs again right after, so nothing you click is lost.
 
+-- Plan with the checked dungeons fitted in (nil when there's nothing to fit).
+local function fitPlan(s, d, info0)
+  -- Dungeons you checked (or picked), fitted into your questing: plan your zones as usual, then
+  -- put each run after the zone part that leaves you nearest its entrance, once you're its level.
+  local fitOn = not (RouteScoutDB.settings and RouteScoutDB.settings.dungeonFit == false)
+  local wants = {}
+  for id in pairs(P.want or {}) do wants[#wants + 1] = id end
+  local dg = d.picks[1]
+  if type(dg) == "string" and dg:find("^dg:") then
+    local seenW = false
+    for _, id in ipairs(wants) do if id == dg then seenW = true end end
+    if not seenW then wants[#wants + 1] = dg end
+  end
+  if fitOn and #wants > 0 then
+    local userPicks = {}
+    for i, v in ipairs(d.picks) do if not (type(v) == "string" and v:find("^dg:")) then userPicks[i] = v else userPicks[i] = false end end
+    local base = P.Plan(s, userPicks, d.sugg)
+    local nUser = 0
+    for i, v in ipairs(userPicks) do if v then nUser = i end end
+    local inserts = {}
+    for _, id in ipairs(wants) do
+      local dc = P.Chunk(id)
+      local ent = dc and dc.d and RS.Solve and RS.Solve.World(dc.d.e[1], dc.d.e[2], dc.d.e[3])
+      local bestK, bestT
+      if ent and RS.Travel then
+        for k = nUser, math.min(5, #base.best.path) do
+          local p = base.best.path[k]
+          local L = p and p.L1 or s.L
+          local from = p and p.id ~= "grind" and P.ChunkExit(p.id) or (k == 0 and info0.world) or nil
+          if from and L >= (dc.d.lo or 1) - 1 and L <= (dc.d.hi or 60) + 1 then
+            local tt = RS.Travel.Time(from, ent, { L = L, fps = s.fps })
+            -- later is better when the zone parts before it finish chains into its quests
+            if tt and P.routeRate and P.routeRate > 0 then
+              local done = {}
+              for j = 1, k do for _, q in ipairs(base.best.path[j].qs or {}) do done[q] = true end end
+              for _, q in ipairs(dc.d.q) do
+                local opens = false
+                for _, pq in ipairs(q.pre or {}) do if done[pq] then opens = true end end
+                if opens then tt = tt - (q.xp or 0) / P.routeRate end
+              end
+            end
+            if tt and (not bestT or tt < bestT - 60) then bestK, bestT = k, tt end
+          end
+        end
+      end
+      if bestK then inserts[#inserts + 1] = { k = bestK, id = id } end
+    end
+    if #inserts > 0 then
+      table.sort(inserts, function(x, y) return x.k < y.k end)
+      local pp, nextIns = {}, 1
+      local maxK = inserts[#inserts].k
+      for k = 0, maxK do
+        if k > 0 then pp[#pp + 1] = base.best.path[k].id end
+        while inserts[nextIns] and inserts[nextIns].k == k do pp[#pp + 1] = inserts[nextIns].id; nextIns = nextIns + 1 end
+      end
+      local res = P.Plan(s, pp, d.sugg)
+      res.fitK = #pp
+      res.fitted = {}
+      for _, x in ipairs(inserts) do res.fitted[x.id] = true end
+      return res
+    end
+  end
+end
+
 -- Replans that happen by themselves (not something you clicked)
 local AUTO = { ["plan"] = true, ["level up"] = true, ["item quest"] = true }
 local function autoSwitch() return RouteScoutDB.settings and RouteScoutDB.settings.autoSwitch end
@@ -121,6 +185,52 @@ function Path.TakeSwitch()
 end
 
 -- "Plan from here": a fresh plan from where you're standing (that's your route's spot now)
+-- What each dungeon near your level would cost (or save) on your current plan: the plan with it
+-- checked vs without, to 60. Runs in the background after a plan; the dungeon list shows it.
+Path.dgDelta = {}
+function Path.ComputeDungeonDeltas()
+  local d = db()
+  local s = Path.lastState
+  if not s or busy or Path.deltaBusy then return end
+  local info0 = Path.CharacterInfo and Path.CharacterInfo() or {}
+  Path.deltaBusy, Path.deltaCancel, Path.dgStale = true, false, false
+  P.Run(function()
+    local saveWant = P.want
+    local baseWant = {}
+    for k in pairs(d.want or {}) do baseWant[k] = true end
+    P.want = baseWant
+    local base = fitPlan(s, d, info0) or P.Plan(s, d.picks, d.sugg)
+    local out = {}
+    for _, c in ipairs(P.Chunks()) do
+      if c.dungeon and c.d and c.d.hi >= s.L and c.d.lo <= s.L + 6 and not baseWant[c.id] then
+        local w = {}
+        for k in pairs(baseWant) do w[k] = true end
+        w[c.id] = true
+        if Path.deltaCancel then P.want = saveWant; return nil end
+        P.want = w
+        local r = fitPlan(s, d, info0)
+        if r and r.fitted and r.fitted[c.id] then out[c.id] = r.best.t - base.best.t end
+      end
+    end
+    P.want = saveWant
+    return out
+  end, function(out)
+    Path.deltaBusy = false
+    if out then Path.dgDelta = out else Path.dgStale = true end
+    if RS.Map and RS.Map.DrawDungeons then pcall(RS.Map.DrawDungeons) end
+  end)
+end
+
+-- Dungeons you want to do (checked in the dungeon list)
+function Path.Wants() return db().want or {} end
+function Path.SetWant(id, v)
+  local d = db()
+  d.want = d.want or {}
+  d.want[id] = v and true or nil
+  plog("WANT", id, v and "on" or "off")
+  Path.reason = "want"
+end
+
 function Path.PlanFromHere(cb)
   Path.fromHere = true
   db().anchor = nil
@@ -129,6 +239,11 @@ function Path.PlanFromHere(cb)
 end
 
 function Path.Recalc(cb)
+  if Path.deltaBusy then
+    Path.deltaCancel = true
+    C_Timer.After(0.2, function() Path.Recalc(cb) end)
+    return
+  end
   P = RS.Planner
   if not P or not P.Ready() then if cb then cb(nil) end return end
   if cb then waiting[#waiting + 1] = cb end
@@ -161,38 +276,10 @@ function Path.Recalc(cb)
   local oldNow = d.segs and d.segs[1] and d.segs[1].id
   Path.fromHere = nil
   local info0 = Path.CharacterInfo and Path.CharacterInfo() or {}
+  P.want = d.want or {}
   P.Run(function()
     local res
-    -- A dungeon you picked, fitted into your questing: plan your zones as usual, then put the
-    -- run after the zone part that leaves you nearest its entrance (once you're its level).
-    local dg = d.picks[1]
-    local fit = type(dg) == "string" and dg:find("^dg:") and not (RouteScoutDB.settings and RouteScoutDB.settings.dungeonFit == false)
-    if fit then
-      local dc = P.Chunk(dg)
-      local base = P.Plan(s, {}, d.sugg)
-      local ent = dc and dc.d and RS.Solve and RS.Solve.World(dc.d.e[1], dc.d.e[2], dc.d.e[3])
-      local bestK, bestT
-      if ent and RS.Travel then
-        for k = 0, math.min(3, #base.best.path) do
-          local p = base.best.path[k]
-          local L = p and p.L1 or s.L
-          local from = p and P.ChunkExit(p.id) or info0.world
-          if p and p.id == "grind" then from = nil end
-          if from and L >= (dc.d.lo or 1) - 1 then
-            local tt = RS.Travel.Time(from, ent, { L = L, fps = s.fps })
-            if tt and (not bestT or tt < bestT - 60) then bestK, bestT = k, tt end
-          end
-        end
-      end
-      if bestK and bestK > 0 then
-        local pp = {}
-        for k = 1, bestK do pp[k] = base.best.path[k].id end
-        pp[bestK + 1] = dg
-        for i = 2, #d.picks do pp[bestK + i] = d.picks[i] end
-        res = P.Plan(s, pp, d.sugg)
-        if res.picked and res.picked[bestK + 1] then res.fitK = bestK else res = nil end
-      end
-    end
+    res = fitPlan(s, d, info0)
     res = res or P.Plan(s, d.picks, d.sugg)
     res.tree = res.rows
     local newNow = res.best.path[1] and res.best.path[1].id
@@ -227,6 +314,7 @@ end
 -- Put a finished plan in place (segments, guide).
 function Path.Apply(res, why, s, d)
   d = d or db()
+  Path.dgStale = true
     -- Picks the plan couldn't use any more (finished, or nothing left there) are dropped.
     if not res.fitK then
       local keep = {}
@@ -237,7 +325,7 @@ function Path.Apply(res, why, s, d)
     local segs, sugg = {}, {}
     for i = 1, #res.best.path do
       local p = res.best.path[i]
-      local seg = { id = p.id, name = p.name, z = p.z, L0 = p.L0, L1 = p.L1, min = p.min, n = p.n, qs = p.qs, stretch = p.stretch, pick = (res.fitK and p.id == d.picks[1]) or (not res.fitK and res.picked[i] == true) }
+      local seg = { id = p.id, name = p.name, z = p.z, L0 = p.L0, L1 = p.L1, min = p.min, n = p.n, qs = p.qs, stretch = p.stretch, pick = (res.fitK and (p.id == d.picks[1] or (P.want and P.want[p.id]) or false)) or (not res.fitK and res.picked[i] == true) }
       segs[#segs + 1] = seg
       if i > res.from then sugg[#sugg + 1] = seg end
     end
@@ -503,16 +591,13 @@ function Path.Route()
   local shown = 0
   -- A dungeon later on the route: its quests that start in a zone part you do before it are
   -- picked up there (on the way), not on a separate trip.
-  local dgAhead, preDone = nil, {}
+  local dgAheads, preDone = {}, {}
   for i, sg in ipairs(d.segs) do
     local c = P.Chunk(sg.id)
-    if c and c.dungeon then
-      if i > 1 then
-        local qs = {}
-        for _, q in ipairs(sg.qs or {}) do qs[q] = true end
-        dgAhead = { idx = i, d = c.d, qs = qs, name = c.d.name }
-      end
-      break
+    if c and c.dungeon and i > 1 then
+      local qs = {}
+      for _, q in ipairs(sg.qs or {}) do qs[q] = true end
+      dgAheads[#dgAheads + 1] = { idx = i, d = c.d, qs = qs, name = c.d.name }
     end
   end
   for segIdx, seg in ipairs(d.segs) do
@@ -809,7 +894,7 @@ function Path.Route()
             here[#here + 1] = { k = "fp", q = 0, quest = "", node = f, text = string.format("Get the %s flight path (talk to the flight master)", fp.name), map = fp.ui, x = fp.x, y = fp.y }
           end
         end
-        if dgAhead and segIdx < dgAhead.idx then
+        for _, dgAhead in ipairs(dgAheads) do if segIdx < dgAhead.idx then
           local okL, lg = pcall(RS.ReadQuestLog)
           lg = okL and lg or {}
           for _, q in ipairs(dgAhead.d.q) do
@@ -819,7 +904,7 @@ function Path.Route()
                 text = string.format("Pick up '%s' (for %s, later)", P.QuestName(q.q) or "?", dgAhead.name) }
             end
           end
-        end
+        end end
         -- the section itself: ordered live for where you are and what you've done/are carrying
         local start
         if shown == 1 and hereNow and C_Map and C_Map.GetPlayerMapPosition then

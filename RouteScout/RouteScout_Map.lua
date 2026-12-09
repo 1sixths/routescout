@@ -317,6 +317,7 @@ local function draw()
     s.n:SetText(k); s:Show()
   end
   M.DrawSide()
+  if M.DrawDungeons then pcall(M.DrawDungeons) end
 end
 
 local tree = {}               -- buttons, [row][col]
@@ -766,7 +767,9 @@ local function build()
     po:SetText(RouteScoutDB.settings.mapPathOnly and "Show all zones" or "Hide other zones")
     M.Draw()
   end)
+  button("Dungeons...", 148, 8, "Check the dungeons you want to do: the plan fits them into your questing. Shows what each costs or saves on your plan, its gear upgrades and Legacy challenges.", function() M.ToggleDungeons() end)
   frame:SetScript("OnShow", function() M.Draw() end)
+  frame:HookScript("OnHide", function() if M.dgFrame then M.dgFrame:Hide() end end)
   frame:RegisterEvent("MODIFIER_STATE_CHANGED")
   frame:SetScript("OnEvent", function(_, ev, key, down)
     if ev == "MODIFIER_STATE_CHANGED" and down == 1 and (key == "LALT" or key == "RALT") then
@@ -826,3 +829,144 @@ function M.Toggle(show)
 end
 
 function M.IsShown() return frame and frame:IsShown() end
+
+---------------------------------------------------------------------------
+-- Dungeon list: check the ones you want; the plan fits them into your questing.
+---------------------------------------------------------------------------
+local dg, dgRows = nil, {}
+local DG_W = 340
+local TIERS = { { "Novice Spelunker", 15, 25 }, { "Experienced Spelunker", 26, 45 }, { "Master Spelunker", 46, 60 } }
+
+local function dgTip(row)
+  local c = row.c
+  local dd = c.d
+  GameTooltip:SetOwner(row, "ANCHOR_CURSOR")
+  GameTooltip:AddLine(dd.name, 1, 1, 1)
+  GameTooltip:AddLine(fmt("Levels %d-%d", dd.lo, dd.hi), .7, .7, .7)
+  local delta = RS.Path.dgDelta and RS.Path.dgDelta[c.id]
+  if RS.Path.Wants()[c.id] then GameTooltip:AddLine("Checked: your plan fits this run in.", .4, 1, .4, true)
+  elseif delta then
+    GameTooltip:AddLine(delta <= 0 and fmt("Saves about %d min on your way to 60 (worth doing).", math.floor(-delta / 60 + .5))
+      or fmt("Adds about %d min on your way to 60.", math.floor(delta / 60 + .5)), delta <= 0 and .4 or 1, delta <= 0 and 1 or .8, .4, true)
+  end
+  local qs = {}
+  for _, q in ipairs(dd.q) do qs[#qs + 1] = q.q end
+  M.GearLines(c, qs)
+  if c.skipped and #c.skipped > 0 then
+    GameTooltip:AddLine("Quests it leaves out:", .9, .8, .5)
+    for i, sk in ipairs(c.skipped) do
+      if i > 6 then break end
+      local nm = RS.Planner.QuestName(sk.q) or ("quest " .. sk.q)
+      if sk.why == "needs" then
+        GameTooltip:AddLine(fmt("  %s: needs '%s' first", nm, sk.pre and RS.Planner.QuestName(sk.pre) or "an earlier quest"), .8, .8, .8, true)
+      else
+        GameTooltip:AddLine(fmt("  %s: pickup too far (+%d min)", nm, math.floor((sk.extra or 0) / 60 + .5)), .8, .8, .8, true)
+      end
+    end
+  end
+  local tier, done = RS.Legacy and RS.Legacy.Needs and RS.Legacy.Needs(dd.name)
+  if tier then
+    GameTooltip:AddLine(done and fmt("Legacy: done for %s.", tier) or fmt("Legacy: still needed for %s (kill its final boss).", tier), 1, .82, 0, true)
+  end
+  GameTooltip:Show()
+end
+
+function M.DrawDungeons()
+  if not dg or not dg:IsShown() then return end
+  if RS.Path.dgStale and RS.Path.ComputeDungeonDeltas then RS.Path.ComputeDungeonDeltas() end
+  local L = UnitLevel("player")
+  local wants = RS.Path.Wants()
+  local list = {}
+  for _, c in ipairs(RS.Planner.Chunks()) do if c.dungeon and c.d then list[#list + 1] = c end end
+  table.sort(list, function(a, b) if a.d.lo ~= b.d.lo then return a.d.lo < b.d.lo end return a.d.name < b.d.name end)
+  local st = RS.Legacy and RS.Legacy.Status and RS.Legacy.Status()
+  local y, n = -4, 0
+  local content2 = dg.content
+  for _, r in ipairs(dgRows) do r:Hide(); if rawget(r, "hdr") then r.hdr:Hide() end end
+  local function header(text)
+    n = n + 1
+    local r = dgRows[n]
+    if not r then r = CreateFrame("Frame", nil, content2); r:SetSize(DG_W - 40, 18); dgRows[n] = r end
+    if not rawget(r, "hdr") then r.hdr = r:CreateFontString(nil, "OVERLAY", "GameFontNormal"); r.hdr:SetPoint("LEFT", 2, 0) end
+    r.hdr:SetText(text); r.hdr:Show()
+    if rawget(r, "cb") then r.cb:Hide(); r.t:Hide(); r.d:Hide(); if rawget(r, "gi") then for _, g in ipairs(r.gi) do g.t:Hide(); g.n:Hide() end end end
+    r:ClearAllPoints(); r:SetPoint("TOPLEFT", 4, y); r:Show()
+    y = y - 20
+  end
+  for ti, tier in ipairs(TIERS) do
+    local t = st and st.tiers and st.tiers[ti]
+    local extra = ""
+    if t and t.need and t.need > 0 then extra = t.done and "  |cff40ff40(Legacy done)|r" or fmt("  |cffffd100(Legacy %d/%d)|r", t.have or 0, t.need) end
+    header(fmt("%s  (%d-%d)%s", tier[1], tier[2], tier[3], extra))
+    for _, c in ipairs(list) do
+      local mid = (c.d.lo + c.d.hi) / 2
+      if ((mid <= 25 and 1) or (mid <= 45 and 2) or 3) == ti then
+        n = n + 1
+        local r = dgRows[n]
+        if not r then r = CreateFrame("Frame", nil, content2); r:SetSize(DG_W - 40, 20); dgRows[n] = r end
+        if rawget(r, "hdr") then r.hdr:Hide() end
+        if not rawget(r, "cb") then
+          r.cb = CreateFrame("CheckButton", nil, r, "UICheckButtonTemplate"); r.cb:SetSize(20, 20); r.cb:SetPoint("LEFT", 0, 0)
+          r.t = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); r.t:SetPoint("LEFT", r.cb, "RIGHT", 2, 0); r.t:SetWidth(170); r.t:SetJustifyH("LEFT"); r.t:SetWordWrap(false)
+          r.d = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); r.d:SetPoint("RIGHT", -52, 0)
+          r:EnableMouse(true)
+          r:SetScript("OnEnter", function(self) dgTip(self) end); r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+          r.cb:SetScript("OnEnter", function(self) dgTip(self:GetParent()) end); r.cb:SetScript("OnLeave", function() GameTooltip:Hide() end)
+          r.cb:SetScript("OnClick", function(self)
+            local row = self:GetParent()
+            RS.Path.SetWant(row.c.id, self:GetChecked())
+            replan()
+          end)
+        end
+        r.c = c
+        r.cb:Show(); r.t:Show(); r.d:Show()
+        r.cb:SetChecked(wants[c.id] and true or false)
+        local inRange = c.d.hi >= L and c.d.lo <= L + 6
+        local tag = ""
+        local tierName, done = RS.Legacy and RS.Legacy.Needs and RS.Legacy.Needs(c.d.name)
+        if tierName and not done then tag = " |cffffd100L|r" end
+        r.t:SetText(fmt("%s%s |cff888888%d-%d|r", c.d.name, tag, c.d.lo, c.d.hi))
+        r.t:SetTextColor(inRange and 1 or .55, inRange and 1 or .55, inRange and 1 or .55)
+        local delta = RS.Path.dgDelta and RS.Path.dgDelta[c.id]
+        if wants[c.id] then r.d:SetText("|cff40ff40in plan|r")
+        elseif not inRange then r.d:SetText("")
+        elseif delta then r.d:SetText(delta <= 0 and fmt("|cff40ff40-%d min|r", math.floor(-delta / 60 + .5)) or fmt("|cff999999+%d min|r", math.floor(delta / 60 + .5)))
+        else r.d:SetText("|cff666666...|r") end
+        local qs = {}
+        for _, q in ipairs(c.d.q) do qs[#qs + 1] = q.q end
+        M.gearIcons(r, inRange and RS.Gear and RS.Gear.Opt("map") and RS.Gear.ForChunk(c, qs) or nil)
+        r:ClearAllPoints(); r:SetPoint("TOPLEFT", 4, y); r:Show()
+        y = y - 21
+      end
+    end
+    y = y - 6
+  end
+  content2:SetHeight(-y + 10)
+end
+
+function M.ToggleDungeons()
+  if not dg then
+    dg = CreateFrame("Frame", "RouteScoutDungeonFrame", frame, "BasicFrameTemplateWithInset")
+    dg:SetSize(DG_W, 560); dg:SetPoint("TOPLEFT", frame, "TOPRIGHT", 2, 0)
+    dg:SetFrameStrata("HIGH")
+    local tt = rawget(dg, "TitleText"); if type(tt) == "table" then tt:SetText("Dungeons") end
+    local up = CreateFrame("CheckButton", nil, dg, "UICheckButtonTemplate")
+    up:SetSize(22, 22); up:SetPoint("TOPLEFT", 10, -28)
+    local ut = dg:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); ut:SetPoint("LEFT", up, "RIGHT", 2, 0)
+    ut:SetText("Also go for dungeon quests with gear upgrades")
+    up:SetChecked(RouteScoutDB.settings and RouteScoutDB.settings.dgUpgrades)
+    up:SetScript("OnClick", function(self) RouteScoutDB.settings = RouteScoutDB.settings or {}; RouteScoutDB.settings.dgUpgrades = self:GetChecked() and true or false; RS.Path.reason = "setting"; replan() end)
+    up:SetScript("OnEnter", function(self) GameTooltip:SetOwner(self, "ANCHOR_TOP"); GameTooltip:AddLine("Dungeon quests with gear upgrades", 1, 1, 1)
+      GameTooltip:AddLine("A dungeon quest normally goes in only if its XP pays for the trip to pick it up. With this on, a quest whose reward is a good upgrade for you goes in too.", .9, .9, .9, true); GameTooltip:Show() end)
+    up:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    local help = dg:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall"); help:SetPoint("TOPLEFT", 12, -52); help:SetWidth(DG_W - 24); help:SetJustifyH("LEFT")
+    help:SetText("Check a dungeon to add it to your plan. Green: saves time on your plan. |cffffd100L|r: still needed for a Legacy challenge.")
+    local sf = CreateFrame("ScrollFrame", nil, dg, "UIPanelScrollFrameTemplate")
+    sf:SetPoint("TOPLEFT", 8, -80); sf:SetPoint("BOTTOMRIGHT", -28, 8)
+    local c2 = CreateFrame("Frame", nil, sf); c2:SetSize(DG_W - 40, 800); sf:SetScrollChild(c2)
+    dg.content = c2
+    M.dgFrame = dg
+    dg:Hide()
+  end
+  if dg:IsShown() then dg:Hide() else dg:Show(); M.DrawDungeons() end
+end
