@@ -437,7 +437,7 @@ function D.TipCoef(spellName)
     end
   end
   if not lo or hi - lo < 5 then return nil end
-  return (levels[hi] - levels[lo]) / (hi - lo)
+  return (levels[hi] - levels[lo]) / (hi - lo), hi - lo
 end
 
 ---------------------------------------------------------------------------

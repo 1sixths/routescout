@@ -13,7 +13,7 @@ local ADDON = ...
 local RS = {}
 _G.RouteScout = RS
 
-local VERSION = "0.9.4"
+local VERSION = "0.9.5"
 RS.VERSION = VERSION
 local SAMPLE_EVERY = 2          -- seconds between activity samples
 local MAX_SAMPLES = 150000      -- per session safety cap (~83 hours)

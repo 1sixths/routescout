@@ -29,9 +29,17 @@ local function dmgOf(info)
   if n.values and n.values[1] then return n.values[1] end
 end
 
+-- Tooltips show whole numbers, so a few points of spell power can flip 7 -> 8 and look huge. The
+-- classic value stays the baseline; a tooltip slope counts only once spell power has moved 15+,
+-- blended in gradually (15: ~40%, 40: ~65%) and kept within half to 1.5x the classic value.
 local function coef(name)
-  local c = RS.SimData and RS.SimData.TipCoef and RS.SimData.TipCoef(name)
-  return c or COEF[name] or 0.3
+  local base = COEF[name] or 0.3
+  local c, gap = nil, nil
+  if RS.SimData and RS.SimData.TipCoef then c, gap = RS.SimData.TipCoef(name) end
+  if not c or not gap or gap < 15 then return base end
+  c = math.max(base * 0.5, math.min(base * 1.5, c))
+  local wgt = gap / (gap + 22)
+  return base * (1 - wgt) + c * wgt
 end
 
 -- The paladin fight. st: stats; dl: extra stats { str, agi, ap, sp, crit, scrit, hit, dps, int }.

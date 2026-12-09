@@ -56,7 +56,7 @@ function G.Stats(link)
       local u = k:upper()
       local school = u:match("(HOLY)") or u:match("(SHADOW)") or u:match("(FIRE)") or u:match("(FROST)") or u:match("(NATURE)") or u:match("(ARCANE)")
       if school and (u:find("DAMAGE") or u:find("POWER") or u:find("SPELL")) then
-        n = (SCHOOLS[classTag()] or {})[school] and "sp" or "other"
+        n = "sp_" .. school                                   -- worth spell power x your share of that school
       elseif u:find("SPELL") and (u:find("DAMAGE") or u:find("POWER")) then n = "sp"
       elseif u:find("ATTACK_POWER") then n = "ap"
       elseif u:find("HEAL") then n = "heal"
@@ -76,18 +76,18 @@ end
 -- with; the learned model is expressed in DPS per point and the defaults are converted through it.
 ---------------------------------------------------------------------------
 local DEF = {
-  WARRIOR = { pivot = "ap", str = 2, agi = 1.2, sta = .7, ap = 1, crit = 20, hit = 14, armor = .02, dps = 9, def = .5, dodge = 8, parry = 6, block = 3, bv = .3 },
-  PALADIN = { pivot = "ap", str = 2, agi = .9, sta = .8, int = .4, spi = .2, ap = 1, sp = .9, crit = 14, hit = 10, armor = .02, dps = 8, mp5 = 1, def = .5, block = 2, bv = .3 },
+  WARRIOR = { pivot = "ap", str = 2, agi = 1.2, sta = .07, ap = 1, crit = 20, hit = 14, armor = .001, dps = 9, def = .05, dodge = .05, parry = .05, block = .05, bv = .05 },
+  PALADIN = { pivot = "ap", str = 2, agi = .9, sta = .07, int = .4, spi = .02, ap = 1, sp = .9, crit = 14, hit = 10, armor = .001, dps = 8, mp5 = 1, def = .05, block = .05, bv = .05 },
   -- Forever protection paladins do much of their damage with holy spells (seals, Consecration)
   -- (Sam's test at 16: 1 spell power ~ 0.12 DPS, 1 strength = 2 AP ~ 0.14 DPS on auto attacks)
-  PALADIN_PROT = { pivot = "sp", sp = 1, str = 1.1, ap = .55, sta = .5, int = .3, agi = .3, spi = .1, armor = .011, crit = 8, hit = 8, dps = 5, def = .4, block = 1, bv = .2, mp5 = .8 },
+  PALADIN_PROT = { pivot = "sp", sp = 1, str = 1.1, ap = .55, sta = .07, int = .3, agi = .3, spi = .12, armor = .001, crit = 8, hit = 8, dps = 5, def = .05, block = .05, bv = .05, mp5 = .8 },
   ROGUE   = { pivot = "ap", agi = 1.8, str = 1, sta = .5, ap = 1, crit = 22, hit = 16, armor = .01, dps = 9 },
   HUNTER  = { pivot = "ap", agi = 1.8, str = .2, sta = .6, int = .5, spi = .2, ap = .9, rap = 1, crit = 18, hit = 14, armor = .01, dps = 8, mp5 = 1 },
   SHAMAN  = { pivot = "ap", str = 2, agi = .8, sta = .7, int = .6, spi = .3, ap = 1, sp = .9, crit = 14, hit = 10, armor = .015, dps = 8, mp5 = 1.5 },
   DRUID   = { pivot = "ap", str = 2, agi = 1.4, sta = .7, int = .5, spi = .4, ap = 1, sp = .6, crit = 16, hit = 10, armor = .015, dps = 2, mp5 = 1 },
   MAGE    = { pivot = "sp", int = .45, spi = .35, sta = .45, sp = 1, scrit = 10, crit = 10, shit = 10, hit = 10, armor = .005, mp5 = 1.2, dps = .3 },
   PRIEST  = { pivot = "sp", int = .45, spi = .55, sta = .45, sp = 1, heal = .3, scrit = 8, crit = 8, shit = 8, hit = 8, armor = .005, mp5 = 1.5, dps = .3 },
-  WARLOCK = { pivot = "sp", int = .35, spi = .4, sta = .6, sp = 1, scrit = 8, crit = 8, shit = 10, hit = 10, armor = .005, mp5 = 1, dps = .3 },
+  WARLOCK = { pivot = "sp", int = .35, spi = .12, sta = .07, sp = 1, scrit = 8, crit = 8, shit = 10, hit = 10, armor = .001, mp5 = 1, dps = .3 },
 }
 -- stats that keep their default (survivability / mana) share, not learned
 local KEEP = { sta = true, armor = true, def = true, dodge = true, parry = true, block = true, bv = true, mp5 = true, heal = true }
@@ -209,6 +209,9 @@ function G.ReadMeter(fightSecs)
   local secs = dur or fightSecs or 0
   if secs <= 0 then return end
   local physical = ({ WARRIOR = 1, ROGUE = 1, HUNTER = 1 })[cls()]
+  local inInst = IsInInstance and select(1, IsInInstance())
+  local grouped = (inInst and true or false) or (IsInGroup and IsInGroup() or false)
+  if grouped then d.groupSecs = (d.groupSecs or 0) + secs else d.soloSecs = (d.soloSecs or 0) + secs end
   d.spells = d.spells or {}
   for _, sp in ipairs(spells) do
     local id, amt = num(sp, "spellID", "spellId"), num(sp, "totalAmount", "amount", "total")
@@ -232,6 +235,7 @@ function G.ReadMeter(fightSecs)
           if cnt < 6 then bk = { 0, 0 }; e.b[spow] = bk end
         end
         if bk then bk[1], bk[2] = bk[1] + amt, bk[2] + secs end
+        if grouped then e.group = (e.group or 0) + amt else e.solo = (e.solo or 0) + amt end
       end
     end
   end
@@ -466,9 +470,61 @@ function G.Score(link)
   local st = G.Stats(link)
   if not st then return nil end
   local w, s = G.Weights(), 0
-  for k, v in pairs(st) do s = s + v * (w[k] or 0) end
+  for k, v in pairs(st) do
+    local school = k:match("^sp_(%u+)$")
+    if school then s = s + v * (w.sp or 0) * G.SchoolShare(school)
+    else s = s + v * (w[k] or 0) end
+  end
   return s
 end
+
+-- How much of your spell damage is in a school (0-1). From the damage meter, split into solo and
+-- group fights and blended by how much you fight in groups; before that, from the damage
+-- spells in your spellbook.
+local SCHOOL_WORDS = { HOLY = "Holy", FIRE = "Fire", FROST = "Frost", SHADOW = "Shadow", NATURE = "Nature", ARCANE = "Arcane" }
+function G.SpellSchool(id, text)
+  text = text or (C_Spell and C_Spell.GetSpellDescription and C_Spell.GetSpellDescription(id)) or ""
+  if issecretvalue and issecretvalue(text) then return nil end
+  for k, word in pairs(SCHOOL_WORDS) do if text:find(word .. " damage") then return k end end
+  for k, word in pairs(SCHOOL_WORDS) do if text:find(word) then return k end end
+end
+local shareCache
+function G.SchoolShare(school)
+  if shareCache and shareCache.t > GetTime() - 30 then return shareCache[school] or 0 end
+  local d = db()
+  local solo, grp, sT, gT = {}, {}, 0, 0
+  for id, e in pairs(d.spells or {}) do
+    e.school = e.school or G.SpellSchool(id)
+    if e.school then
+      solo[e.school] = (solo[e.school] or 0) + (e.solo or 0); sT = sT + (e.solo or 0)
+      grp[e.school] = (grp[e.school] or 0) + (e.group or 0); gT = gT + (e.group or 0)
+    end
+  end
+  local out = { t = GetTime() }
+  if sT + gT > 0 then
+    local gs = (d.groupSecs or 0) / math.max(1, (d.groupSecs or 0) + (d.soloSecs or 0))
+    if gT == 0 then gs = 0 end
+    if sT == 0 then gs = 1 end
+    for k in pairs(SCHOOL_WORDS) do
+      out[k] = (1 - gs) * ((solo[k] or 0) / math.max(sT, 1)) + gs * ((grp[k] or 0) / math.max(gT, 1))
+    end
+    out.solo, out.grp, out.gs = solo, grp, gs
+    out.sT, out.gT = sT, gT
+  elseif RS.SimData and RS.SimData.Spells then
+    local cnt, n = {}, 0
+    for _, info in pairs(RS.SimData.Spells() or {}) do
+      local text = info.text or ""
+      if text:find("damage") then
+        local sc = G.SpellSchool(info.id, text)
+        if sc then cnt[sc] = (cnt[sc] or 0) + 1; n = n + 1 end
+      end
+    end
+    for k, v in pairs(cnt) do out[k] = v / n end
+  end
+  shareCache = out
+  return out[school] or 0
+end
+G.SchoolShares = function() G.SchoolShare("HOLY"); return shareCache end
 
 ---------------------------------------------------------------------------
 -- Can you use it? Armor and weapon types by class (classic rules; mail/plate at 40).
@@ -517,6 +573,14 @@ local SLOTS = {
 G.MIN_GAIN = 0.05            -- 5% better than what you wear counts as a good upgrade
 G.MIN_ABS = 0.5              -- ...and at least half a point of your main stat
 
+-- "+12%", ">200%", or "new" for an empty slot
+function G.FmtGain(frac)
+  if not frac then return "" end
+  if frac == math.huge then return "new" end
+  if frac > 2 then return ">200%" end
+  return string.format("%+d%%", math.floor(frac * 100 + .5))
+end
+
 local function equippedScore(slot)
   local link = GetInventoryItemLink("player", slot)
   return link and (G.Score(link) or 0) or 0, link
@@ -544,9 +608,8 @@ function G.Upgrade(link, atLevel)
     end
   end
   local gain = s - cur
-  -- % of a typical item for that slot at your level, so an almost-empty slot can't read +2000%
-  local typical = math.max(2, (UnitLevel("player") or 1) * 0.25) * ((equipLoc == "INVTYPE_2HWEAPON") and 2 or 1)
-  local frac = gain / math.max(cur, typical)
+  -- % over what you're wearing (an empty slot is "new")
+  local frac = cur > 0 and gain / cur or math.huge
   return gain, frac, slot, s, cur
 end
 
@@ -675,6 +738,24 @@ function G.Report()
   if tot > 0 then
     RS.Say("%s", string.format("Your damage: auto attacks %d%%, abilities %d%%, spells %d%%, over time %d%%, pet %d%%%s.",
       math.floor(d.white / tot * 100 + .5), math.floor(d.phys / tot * 100 + .5), math.floor(d.magic / tot * 100 + .5), math.floor(d.dot / tot * 100 + .5), math.floor(d.pet / tot * 100 + .5), (d.wand or 0) > 0 and string.format(", wand %d%%", math.floor(d.wand / tot * 100 + .5)) or ""))
+  end
+  do
+    local sh = G.SchoolShares() or {}
+    local function line(t, tot)
+      local parts = {}
+      for _, k in ipairs({ "HOLY", "FIRE", "FROST", "SHADOW", "NATURE", "ARCANE" }) do
+        if (t[k] or 0) > 0 then parts[#parts + 1] = string.format("%s %d%%", k:sub(1, 1) .. k:sub(2):lower(), math.floor(t[k] / tot * 100 + .5)) end
+      end
+      return #parts > 0 and table.concat(parts, ", ") or "none yet"
+    end
+    if sh.sT or sh.gT then
+      RS.Say("%s", string.format("Spell schools solo: %s. In groups: %s. Group share of your fighting: %d%%.",
+        line(sh.solo or {}, math.max(sh.sT or 0, 1)), line(sh.grp or {}, math.max(sh.gT or 0, 1)), math.floor((sh.gs or 0) * 100 + .5)))
+    else
+      local t = {}
+      for k, v in pairs(sh) do if type(v) == "number" and k ~= "t" then t[k] = v end end
+      RS.Say("%s", "Spell schools (from your spellbook until fights are learned): " .. line(t, 1))
+    end
   end
   if usesMana() and (d.fights or 0) > 0 then
     local total = d.secs + (d.drinkSecs or 0) + (d.eatSecs or 0)
@@ -805,7 +886,7 @@ local function tipLine(tt)
   local curLink = slot and GetInventoryItemLink("player", slot)
   if curLink and link == curLink then return end
   if frac >= G.MIN_GAIN and gain >= G.MIN_ABS then
-    tt:AddLine(string.format("RouteScout: upgrade, +%d%% over %s", math.floor(frac * 100 + .5), curLink or "an empty slot"), .3, 1, .3)
+    tt:AddLine(string.format("RouteScout: upgrade, %s over %s", G.FmtGain(frac), curLink or "an empty slot"), .3, 1, .3)
   elseif gain < 0 then
     tt:AddLine(string.format("RouteScout: %d%% worse than %s", math.floor(-frac * 100 + .5), curLink or "what you wear"), .6, .6, .6)
   end
@@ -835,7 +916,7 @@ local function markRewards()
   local function btn(i) return _G["QuestInfoRewardsFrameQuestInfoItem" .. i] or _G["QuestRewardItem" .. i] end
   if best and btn(best) then
     arrow(btn(best), "rsUp"):Show()
-    RS.Say("%s", string.format("Best reward for you: %s (+%d%%)", GetQuestItemLink("choice", best), math.floor(bestGain * 100 + .5)))
+    RS.Say("%s", string.format("Best reward for you: %s (%s)", GetQuestItemLink("choice", best), G.FmtGain(bestGain)))
   elseif gold and btn(gold) then
     local b = btn(gold)
     local t = rawget(b, "rsGold")

@@ -490,7 +490,7 @@ function M.GearLines(c, qs)
   table.sort(gr.list, function(a, b) return (a.drop and 1 or 0) < (b.drop and 1 or 0) end)
   for i, it in ipairs(gr.list) do
     if i > 8 then GameTooltip:AddLine(fmt("  ...and %d more", #gr.list - 8), .7, .7, .7) break end
-    GameTooltip:AddLine(fmt("  %s  +%d%%  %s", it.link, math.floor(it.gain * 100 + .5), it.drop and ("(may drop from " .. it.src .. ")") or ("(" .. it.src .. ")")), .9, .9, .9)
+    GameTooltip:AddLine(fmt("  %s  %s  %s", it.link, RS.Gear.FmtGain(it.gain), it.drop and ("(may drop from " .. it.src .. ")") or ("(" .. it.src .. ")")), .9, .9, .9)
   end
   GameTooltip:AddLine("Hold Alt to pin this and hover the items.", .5, .5, .5)
 end
@@ -530,7 +530,7 @@ function M.Pin(id, qs)
     end
     l.link = it.link
     l:ClearAllPoints(); l:SetPoint("TOPLEFT", 10, -26 - (i - 1) * 16)
-    l.t:SetText(fmt("%s  +%d%%  %s", it.link, math.floor(it.gain * 100 + .5), it.drop and ("(may drop from " .. it.src .. ")") or ("(" .. it.src .. ")")))
+    l.t:SetText(fmt("%s  %s  %s", it.link, RS.Gear.FmtGain(it.gain), it.drop and ("(may drop from " .. it.src .. ")") or ("(" .. it.src .. ")")))
     local sw = l.t:GetStringWidth() or 200
     l:SetWidth(math.max(sw, 50)); w = math.max(w, sw + 20)
     l:Show()
