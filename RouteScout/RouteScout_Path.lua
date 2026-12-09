@@ -56,13 +56,77 @@ function Path.CharacterInfo()
       if cont and w then local wx, wy = w:GetXY(); info.world = { cont, wx, wy } end
     end
   end
+  -- Away from your route (a fishing trip, a city visit): plan from where you left it, unless
+  -- you asked to plan from here.
+  local d = db()
+  Path.away = Path.IsAway(info)
+  if not Path.away and info.zone and info.world then d.anchor = { zone = info.zone, world = info.world }; d.awayAsked = nil end
+  if Path.away and d.anchor and not Path.fromHere then
+    info.zone, info.world = d.anchor.zone, d.anchor.world
+    info.awayPlanned = true
+  end
   return info
 end
 
+-- Are you away from your route? Not in the zone of the part you're doing or the next one, and
+-- 500+ yards from where you last were on it.
+function Path.IsAway(info)
+  local d = db()
+  local a = d.anchor
+  if not a or not info or not info.zone then return false end
+  local s1, s2 = d.segs and d.segs[1], d.segs and d.segs[2]
+  if (s1 and s1.z == info.zone) or (s2 and s2.z == info.zone) then return false end
+  local w = info.world
+  if w and a.world and w[1] == a.world[1] and math.sqrt((w[2] - a.world[2]) ^ 2 + (w[3] - a.world[3]) ^ 2) < 500 then return false end
+  return true
+end
+
 local busy, again, waiting = false, false, {}
+local function plog(...) if RS.Log then RS.Log(...) end end
 -- Re-plan now (in slices); cb(plan) afterwards. The guide is rebuilt from the result. A request
 -- made while planning runs again right after, so nothing you click is lost.
-local function plog(...) if RS.Log then RS.Log(...) end end
+
+-- Replans that happen by themselves (not something you clicked)
+local AUTO = { ["plan"] = true, ["level up"] = true, ["item quest"] = true }
+local function autoSwitch() return RouteScoutDB.settings and RouteScoutDB.settings.autoSwitch end
+local EVENTS = { ["level up"] = "you leveled up", ["plan"] = "you logged in", ["item quest"] = "you picked up a new quest" }
+
+function Path.AskSwitch(newRes, why, oldNow, newNow, save)
+  local oc, nc = P.Chunk(oldNow), P.Chunk(newNow)
+  local msg = string.format("Since %s, %s now looks about %d min faster than %s (counting the rest of the way to 60).\n\nSwitch your route?",
+    (why == "level up" and string.format("you reached level %d", UnitLevel("player"))) or EVENTS[why] or "something changed", nc and (nc.label or nc.name) or newNow, math.floor(save / 60 + .5), oc and (oc.label or oc.name) or oldNow)
+  Path.pending = { res = newRes, why = why, id = newNow, save = save }
+  if StaticPopupDialogs and StaticPopup_Show and not InCombatLockdown() then
+    StaticPopupDialogs.ROUTESCOUT_SWITCH = StaticPopupDialogs.ROUTESCOUT_SWITCH or {
+      text = "%s", button1 = "Switch", button2 = "Keep mine", timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+      OnAccept = function() Path.TakeSwitch() end,
+      OnCancel = function()
+        local p = Path.pending
+        if p then db().declined = { id = p.id, save = p.save, L = UnitLevel("player") }; plog("KEEP", p.id) end
+        Path.pending = nil
+      end,
+    }
+    StaticPopup_Show("ROUTESCOUT_SWITCH", msg)
+  else
+    RS.Say("%s", (msg:gsub("\n\n", " ")) .. " (type /rscout switch to switch)")
+  end
+end
+function Path.TakeSwitch()
+  local p = Path.pending
+  if not p then return end
+  Path.pending = nil
+  plog("SWITCH", p.id)
+  Path.Apply(p.res, "switch", Path.lastState, db())
+  if RS.Map and RS.Map.Draw then pcall(RS.Map.Draw) end
+end
+
+-- "Plan from here": a fresh plan from where you're standing (that's your route's spot now)
+function Path.PlanFromHere(cb)
+  Path.fromHere = true
+  db().anchor = nil
+  Path.reason = "here"
+  Path.Recalc(cb)
+end
 
 function Path.Recalc(cb)
   P = RS.Planner
@@ -91,14 +155,46 @@ function Path.Recalc(cb)
   local started = GetTime()
   Path.started = started
   plog("PLANSTART", why)
+  -- Replans you didn't ask for (level-up, login, ...) don't switch your zone part by themselves:
+  -- if the new suggestion differs, plan once more keeping yours, and ask.
+  local auto = AUTO[why]
+  local oldNow = d.segs and d.segs[1] and d.segs[1].id
+  Path.fromHere = nil
   P.Run(function()
     local res = P.Plan(s, d.picks, d.sugg)
     res.tree = res.rows
+    local newNow = res.best.path[1] and res.best.path[1].id
+    if auto and oldNow and newNow and newNow ~= oldNow and not d.picks[1] and not autoSwitch() then
+      local alt = P.Plan(s, { oldNow }, d.sugg)
+      if alt and alt.picked and alt.picked[1] then
+        alt.tree = alt.rows
+        res.alt, res.save = alt, alt.best.t - res.best.t
+      end
+    end
     return res
   end, function(res, err)
     busy = false
     plog("PLANTIME", string.format("%.1f", GetTime() - started), res and "ok" or tostring(err))
     if not res then RS.Say("Planner error: %s", tostring(err)); if cb then cb(nil) end return end
+    if res.alt then
+      local alt, save = res.alt, res.save
+      res.alt = nil
+      local newNow = res.best.path[1].id
+      local dec = d.declined
+      local L = UnitLevel("player")
+      local ask = save >= 300 and not (dec and dec.id == newNow and save < (dec.save or 0) + 300 and L <= (dec.L or 0))
+      plog("SWITCH?", oldNow, newNow, math.floor(save), ask and "ask" or "keep")
+      if ask then Path.AskSwitch(res, why, oldNow, newNow, save) end
+      res = alt                                             -- keep yours until you say switch
+    end
+    Path.Apply(res, why, s, d)
+    if cb then cb(res) end
+  end)
+end
+
+-- Put a finished plan in place (segments, guide).
+function Path.Apply(res, why, s, d)
+  d = d or db()
     -- Picks the plan couldn't use any more (finished, or nothing left there) are dropped.
     local keep = {}
     for i = 1, res.from do keep[i] = (res.picked[i] and d.picks[i]) or false end
@@ -129,8 +225,6 @@ function Path.Recalc(cb)
     Path.last = res
     Path.lastState = s
     if RS.Guide and RS.Guide.Reload then pcall(RS.Guide.Reload) end
-    if cb then cb(res) end
-  end)
 end
 
 function Path.Pick(id) local d = db(); for k = 1, #d.picks do d.picks[k] = d.picks[k] or false end d.picks[#d.picks + 1] = id; d.sugg = nil; d.lock = nil; plog("PICK", id); Path.reason = "pick" end
@@ -401,8 +495,10 @@ function Path.Route()
               acts[#acts + 1] = { map = q.pick[1], x = q.pick[2], y = q.pick[3], actions = { { k = "pickup", q = q.q, quest = nm, before = runQ,
                 text = string.format("Pick up '%s' (dungeon quest: %s)", nm, d.name), map = q.pick[1], x = q.pick[2], y = q.pick[3] } } }
             end
-            acts[#acts + 1] = { map = q.turn[1], x = q.turn[2], y = q.turn[3], actions = { { k = "turnin", q = q.q, quest = nm, after = runQ,
-              text = string.format("Turn in '%s'", nm), map = q.turn[1], x = q.turn[2], y = q.turn[3] } } }
+            if q.turn then
+              acts[#acts + 1] = { map = q.turn[1], x = q.turn[2], y = q.turn[3], actions = { { k = "turnin", q = q.q, quest = nm, after = runQ,
+                text = string.format("Turn in '%s'", nm), map = q.turn[1], x = q.turn[2], y = q.turn[3] } } }
+            end
           end
         end
         if runQ then
@@ -816,7 +912,40 @@ function Path.Route()
     steps = {}
     for _, st in ipairs(out) do if not (st.townNote and not live[st.townNote]) then steps[#steps + 1] = st end end
   end
-  -- Time to train? New spell ranks come every 2 levels. Train where the route passes one of your
+-- Long legs between steps: say how (a flight, or the boat/zeppelin on the way), unless the
+  -- step already starts with travel of its own.
+  if RS.Travel and RS.Solve then
+    local fpsT = fps
+    local prev = me
+    for _, st in ipairs(steps) do
+      local first = st.actions and st.actions[1]
+      local hasTravel = first and (first.k == "fly" or first.k == "hearth" or first.k == "goto" or first.k == "boat")
+      local w = st.map and RS.Solve.World(st.map, st.x, st.y)
+      if hasTravel then
+        -- a travel step of its own: carry on from where it lands
+        local land = first.lmap and RS.Solve.World(first.lmap, first.lx, first.ly)
+        prev = land or w or prev
+        w = nil
+      elseif w and prev then
+        local secs, how = RS.Travel.Time(prev, w, { L = st.level or UnitLevel("player"), fps = fpsT })
+        if secs and secs > 150 and secs < math.huge and how then
+          local a
+          if how.mode == "fly" and how.from and how.to then
+            a = { k = "fly", q = 0, quest = "", text = string.format("Fly from %s to %s", how.from.name, how.to.name),
+              map = how.from.ui, x = how.from.x, y = how.from.y, lmap = how.to.ui, lx = how.to.x, ly = how.to.y }
+          elseif how.mode == "walk" and how.via then
+            local v = how.via
+            a = { k = "boat", q = 0, quest = "", text = string.format("Take the %s: %s", v.method == "zeppelin" and "zeppelin" or (v.method == "ship" and "boat" or "crossing"),
+              v.name or ""), map = v.from and v.from.ui, x = v.from and v.from.x, y = v.from and v.from.y,
+              lmap = v.to and v.to.ui, lx = v.to and v.to.x, ly = v.to and v.to.y }
+          end
+          if a then table.insert(st.actions, 1, a) end
+        end
+      end
+      if w then prev = w end
+    end
+  end
+    -- Time to train? New spell ranks come every 2 levels. Train where the route passes one of your
   -- class trainers; if it doesn't soon, a detour when you're far enough behind to make it worth it
   -- (4+ levels: up to ~5 min; 6+ levels: whatever it takes).
   do
@@ -938,10 +1067,30 @@ function Path.Reorder()
   if RS.Guide then pcall(RS.Guide.Reload) end
 end
 
+-- Keep track of where you are on your route, and notice when you start questing elsewhere.
+local function anchorWatch() if not busy then pcall(Path.CharacterInfo) end end
+function Path.QuestingAway()
+  local d = db()
+  pcall(Path.CharacterInfo)
+  if not Path.away or busy then return end
+  local zone = GetZoneText and GetZoneText() or "here"
+  d.awayAsked = d.awayAsked or {}
+  if d.awayAsked[zone] then return end
+  d.awayAsked[zone] = true
+  local msg = string.format("You're questing in %s, away from your route.\n\nPlan from here instead?", zone)
+  if StaticPopupDialogs and StaticPopup_Show and not InCombatLockdown() then
+    StaticPopupDialogs.ROUTESCOUT_AWAY = StaticPopupDialogs.ROUTESCOUT_AWAY or {
+      text = "%s", button1 = "Plan from here", button2 = "No, I'll be back", timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+      OnAccept = function() Path.PlanFromHere(function() if RS.Map and RS.Map.Draw then pcall(RS.Map.Draw) end end) end,
+    }
+    StaticPopup_Show("ROUTESCOUT_AWAY", msg)
+  end
+end
+
 function Path.Init()
   P = RS.Planner
   if not P or not P.Init() then return end
-  C_Timer.NewTicker(15, function() pcall(sectionWatch); pcall(orderWatch); pcall(stuckWatch) end)
+  C_Timer.NewTicker(15, function() pcall(sectionWatch); pcall(orderWatch); pcall(stuckWatch); pcall(anchorWatch) end)
   -- Plan once things have settled after login, then whenever you level up.
   C_Timer.After(12, function() Path.Recalc() end)
 end

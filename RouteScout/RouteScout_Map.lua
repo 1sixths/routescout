@@ -694,7 +694,7 @@ local function build()
     GameTooltip:Show()
   end
   cb:SetScript("OnEnter", tip); cb:SetScript("OnLeave", function() GameTooltip:Hide() end)
-  local function apply(k) RS.Planner.SetComfort(k); RS.Path.DB().sugg = nil; replan(); M.ComputeComfort() end
+  local function apply(k) RS.Planner.SetComfort(k); RS.Path.DB().sugg = nil; RS.Path.reason = "setting"; replan(); M.ComputeComfort() end
   if StaticPopupDialogs then
     StaticPopupDialogs["ROUTESCOUT_COMFORT"] = {
       text = "%s\n\nThis replans your route. Continue?", button1 = YES or "Yes", button2 = NO or "No",
@@ -725,10 +725,14 @@ local function build()
     c:SetSize(22, 22); c:SetPoint("BOTTOMLEFT", 8, y)
     local t = side:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); t:SetPoint("LEFT", c, "RIGHT", 2, 0); t:SetText(text)
     c:SetChecked(get())
-    c:SetScript("OnClick", function(self) set(self:GetChecked() and true or false); RS.Path.DB().sugg = nil; replan(); M.ComputeComfort() end)
+    c:SetScript("OnClick", function(self) set(self:GetChecked() and true or false); RS.Path.DB().sugg = nil; RS.Path.reason = "setting"; replan(); M.ComputeComfort() end)
     c:SetScript("OnEnter", function(self) GameTooltip:SetOwner(self, "ANCHOR_TOP"); GameTooltip:AddLine(text, 1, 1, 1); GameTooltip:AddLine(tip, .9, .9, .9, true); GameTooltip:AddLine("Changing this replans your route.", 1, .82, 0, true); GameTooltip:Show() end)
     c:SetScript("OnLeave", function() GameTooltip:Hide() end)
   end
+  option(140, "Switch routes without asking",
+    "When something changes the best route (a level-up, logging in...), RouteScout asks before switching your zone part. Check this to switch right away instead.",
+    function() return RouteScoutDB.settings and RouteScoutDB.settings.autoSwitch end,
+    function(v) RouteScoutDB.settings = RouteScoutDB.settings or {}; RouteScoutDB.settings.autoSwitch = v end)
   option(118, "Suggest dungeons when they're worth it",
     "Dungeons are priced like zones: ~90 min a run (incl. finding a group) plus getting and handing in their quests. They go in your plan when they beat questing.",
     function() return RS.Planner.Dungeons() ~= "never" end, function(v) RS.Planner.SetDungeons(v and "suggest" or "never") end)
@@ -738,12 +742,20 @@ local function build()
   option(74, "Include group (elite) quests when worth it",
     "Elite quests need a group or take ~3x as long solo. The plan keeps them only when they're worth that time.",
     function() return RS.Planner.Group() ~= "skip" end, function(v) RS.Planner.SetGroup(v and "include" or "skip") end)
-  button("Refresh", 10, 38, "Plan again from where you are now (keeps your picks).", function() RS.Path.DB().sugg = nil; replan() end)
-  button("Clear picks", 148, 38, "Drop all your picks and go back to the suggested path.", function() RS.Path.ClearPicks(); replan() end)
-  button("Reset plan", 10, 8, "Start over: clear your picks, forget the old plan, and plan fresh from where you are.", function()
-    RS.Path.Reset(); replan(); M.ComputeComfort() end)
+  button("Plan from here", 10, 38, "Plan again from where you're standing now (keeps your picks). Use it when you've moved on: a hearth, a new continent, questing somewhere else.", function()
+    RS.Path.PlanFromHere(function() M.comfortTotals = nil; M.Draw(); if frame and frame:IsShown() then M.ComputeComfort() end end); M.Draw() end)
+  button("Start over", 148, 38, "Drop all your picks and plan fresh from where you are. Asks first.", function()
+    if StaticPopupDialogs and StaticPopup_Show then
+      StaticPopupDialogs.ROUTESCOUT_STARTOVER = StaticPopupDialogs.ROUTESCOUT_STARTOVER or {
+        text = "Start over? Your zone picks are dropped and the route is planned fresh from where you are.",
+        button1 = YES or "Yes", button2 = NO or "No", timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+        OnAccept = function() RS.Path.Reset(); RS.Path.fromHere = true; replan(); M.ComputeComfort() end,
+      }
+      StaticPopup_Show("ROUTESCOUT_STARTOVER")
+    else RS.Path.Reset(); replan() end
+  end)
   local po = CreateFrame("Button", nil, side, "UIPanelButtonTemplate")
-  po:SetSize(130, 24); po:SetPoint("BOTTOMLEFT", 148, 8); po:SetText(RouteScoutDB.settings and RouteScoutDB.settings.mapPathOnly and "Show all zones" or "Hide other zones")
+  po:SetSize(130, 24); po:SetPoint("BOTTOMLEFT", 10, 8); po:SetText(RouteScoutDB.settings and RouteScoutDB.settings.mapPathOnly and "Show all zones" or "Hide other zones")
   po:SetScript("OnClick", function()
     RouteScoutDB.settings = RouteScoutDB.settings or {}
     RouteScoutDB.settings.mapPathOnly = not RouteScoutDB.settings.mapPathOnly

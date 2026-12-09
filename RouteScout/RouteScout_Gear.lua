@@ -752,7 +752,10 @@ local function arrow(parent, key)
   local t = rawget(parent, key)
   if not t then
     t = parent:CreateTexture(nil, "OVERLAY", nil, 7)
-    t:SetTexture("Interface\\Buttons\\UI-MicroStream-Green")      -- green up arrow
+    if not (t.SetAtlas and pcall(t.SetAtlas, t, "bags-greenarrow")) or not t:GetAtlas() then
+      t:SetTexture("Interface\\Buttons\\UI-MicroStream-Green")
+      t:SetTexCoord(0, 1, 1, 0)                                  -- that one points down: flip it
+    end
     t:SetSize(14, 14); t:SetPoint("TOPLEFT", 1, -1)
     parent[key] = t
   end

@@ -66,7 +66,12 @@ local function walk(a, b, L)
   end
   local g = row and ti and row[ti]
   if not g then return math.huge end
-  return da * ROAD / sp + g + db * ROAD / sp
+  -- the boat or zeppelin on the way, if any (first one), so the guide can say which
+  local vrow = w.travel[(L or 1) < 40 and "via7" or "via10"]
+  vrow = vrow and vrow[na.id]
+  local vi = vrow and vrow[ti]
+  local via = vi and vi > 0 and w.travel.transports and w.travel.transports[vi]
+  return da * ROAD / sp + g + db * ROAD / sp, via
 end
 
 -- Flight: walk to a flight master you know, fly, walk from the landing.
@@ -113,7 +118,8 @@ function Travel.Time(a, b, ctx)
   ctx = ctx or {}
   local d = straight(a, b)
   if d and d < 600 then return d * ROAD / speedOf(ctx.L), nil end     -- close by: just walk
-  local best, how = walk(a, b, ctx.L), nil
+  local wv, via = walk(a, b, ctx.L)
+  local best, how = wv, via and { mode = "walk", via = via } or nil
   local f, fh = fly(a, b, ctx.L, ctx.fps)
   if f < best then best, how = f, fh end
   local h = ctx.hearth

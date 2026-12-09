@@ -13,7 +13,7 @@ local ADDON = ...
 local RS = {}
 _G.RouteScout = RS
 
-local VERSION = "0.9.0"
+local VERSION = "0.9.1"
 RS.VERSION = VERSION
 local SAMPLE_EVERY = 2          -- seconds between activity samples
 local MAX_SAMPLES = 150000      -- per session safety cap (~83 hours)
@@ -612,6 +612,7 @@ H.QUEST_ACCEPTED = function(a, b)
   q.acceptedLevel = UnitLevel("player")
   log("QA", id, q.known == false and "NEW" or "")
   scheduleDiff()
+  if RS.Path and RS.Path.QuestingAway then C_Timer.After(1, function() pcall(RS.Path.QuestingAway) end) end
   -- An item-started quest just dropped and you took it: fit it into the plan now.
   if RS.Path and RS.Planner and RS.Planner.Ready() and RS.Planner.IsItemQuest(id) then
     C_Timer.After(2, function() RS.Path.reason = "item quest"; pcall(RS.Path.Recalc) end)
@@ -622,6 +623,7 @@ H.QUEST_TURNED_IN = function(id, xp, money)
   local q = questRecord(id)
   q.turnInXP, q.turnInLevel = xp, UnitLevel("player")
   log("QT", id, xp, money)
+  if RS.Path and RS.Path.QuestingAway then C_Timer.After(1, function() pcall(RS.Path.QuestingAway) end) end
   local c = DB.chars[charKey()]
   if c and c.completed then tinsert(c.completed, id) end
 end
@@ -924,6 +926,7 @@ local function help()
   say("/rscout replan  - plan your path again from where you are now")
   say("/rscout reorder - re-order the section you're in from where you stand")
   say("/rscout pace  - how fast you kill (used to time quests and judge grinding)")
+  say("/rscout pin <percent>  - size of the gold waypoint pin on the map (default 60)")
   say("/rscout sim  - your simulated damage and what each stat is worth (sim compare [item]: one item)")
   say("/rscout gear  - what the gear model has learned (test: measure your spell power; map/bags/quest: toggle upgrade marks)")
   say("/rscout trained <level> - the level you last trained at (for the training reminder)")
@@ -964,6 +967,15 @@ SlashCmdList.ROUTESCOUT = function(msg)
       RS.Gear.SetOpt(sub, not RS.Gear.Opt(sub)); say("Gear upgrades (%s): %s", sub, RS.Gear.Opt(sub) and "on" or "off")
       if RS.Map and RS.Map.Draw then RS.Map.Draw() end
     else RS.Gear.Report() end
+  elseif cmd == "pin" then
+    local v = tonumber(arg or "")
+    if v and v >= 20 and v <= 150 then
+      DB.settings = DB.settings or {}; DB.settings.pinScale = v / 100
+      if RS.Guide and RS.Guide.ScalePin then pcall(RS.Guide.ScalePin) end
+      say("Waypoint pin size: %d%%", v)
+    else say("Usage: /rscout pin 60  (waypoint pin size in percent, 20-150)") end
+  elseif cmd == "switch" then
+    if RS.Path and RS.Path.pending then RS.Path.TakeSwitch() else say("No route change waiting.") end
   elseif cmd == "sim" then
     if not RS.Sim then return end
     local sub, rest2 = strsplit(" ", arg or "", 2)
@@ -976,7 +988,7 @@ SlashCmdList.ROUTESCOUT = function(msg)
   elseif cmd == "reorder" then
     if RS.Path and RS.Path.Reorder then RS.Path.Reorder() end
   elseif cmd == "replan" then
-    if RS.Path then RS.Path.DB().sugg = nil; RS.Path.Recalc(function(res) if res then say("Path re-planned: about %.0f hours to 60.", res.best.t / 3600) end; if RS.Map then pcall(RS.Map.Draw) end end) end
+    if RS.Path then RS.Path.DB().sugg = nil; RS.Path.reason = "refresh"; RS.Path.Recalc(function(res) if res then say("Path re-planned: about %.0f hours to 60.", res.best.t / 3600) end; if RS.Map then pcall(RS.Map.Draw) end end) end
   elseif cmd == "minimap" then
     if RS.Minimap then RS.Minimap.Set(arg ~= "off") end
   elseif cmd == "log" then

@@ -131,6 +131,13 @@ local function actionDone(a, log)
     -- Arrived once you're anywhere in that zone: the next steps point you to the actual quests.
     return currentMap() == a.map
   end
+  if a.k == "boat" then
+    -- across: closer to where it lands than to the dock you leave from
+    local dl = a.lmap and distanceTo(a.lmap, a.lx, a.ly)
+    local dd = a.map and distanceTo(a.map, a.x, a.y)
+    if dl and dd then return dl < dd end
+    return a.lmap ~= nil and currentMap() == a.lmap
+  end
   if a.k == "fly" then
     -- Done once you've landed (or got there another way): closer to the landing point than to
     -- the flight master you'd leave from, and not in the air.
@@ -178,7 +185,7 @@ end
 
 -- " (2/6)" style progress, using the game's own counts.
 local function progressText(a, log)
-  if a.k == "pickup" or a.k == "turnin" or a.k == "hearth" or a.k == "note" or a.k == "fly" or a.k == "fp" or a.k == "goto" or a.k == "train" or a.k == "sethearth" or a.k == "dungeon" then return "" end
+  if a.k == "pickup" or a.k == "turnin" or a.k == "hearth" or a.k == "note" or a.k == "fly" or a.k == "boat" or a.k == "fp" or a.k == "goto" or a.k == "train" or a.k == "sethearth" or a.k == "dungeon" then return "" end
   local o = objectiveFor(a, log)
   if o and o[2] and o[2] > 0 then
     local color = (o[3] == 1) and "|cff00ff00" or (o[1] > 0 and "|cffffd100" or "|cffaaaaaa")
@@ -214,6 +221,24 @@ local function clearWaypoint()
   if C_Map and C_Map.ClearUserWaypoint then pcall(C_Map.ClearUserWaypoint) end
 end
 
+-- The game's gold waypoint pin can cover the quest marker under it: draw it smaller
+-- (RouteScoutDB.settings.pinScale, default 60%; /rscout pin <percent>).
+function RS.Guide.ScalePin()
+  local sc = (RouteScoutDB.settings and RouteScoutDB.settings.pinScale) or 0.6
+  local wm = _G.WorldMapFrame
+  if wm and wm.EnumeratePinsByTemplate then
+    for _, tpl in ipairs({ "WaypointLocationPinTemplate", "WaypointLocationDataProviderPinTemplate" }) do
+      local ok, it = pcall(wm.EnumeratePinsByTemplate, wm, tpl)
+      if ok and it then for pin in it do pcall(pin.SetScale, pin, sc) end end
+    end
+  end
+end
+if _G.WaypointLocationPinMixin and hooksecurefunc then
+  pcall(hooksecurefunc, WaypointLocationPinMixin, "OnAcquired", function(pin)
+    pcall(pin.SetScale, pin, (RouteScoutDB and RouteScoutDB.settings and RouteScoutDB.settings.pinScale) or 0.6)
+  end)
+end
+
 local function setWaypoint(map, x, y, label, radius)
   if RS.Log then RS.Log("WP", map, string.format("%.1f,%.1f", x, y), (label or ""):sub(1, 60)) end
   if TomTom and TomTom.AddWaypoint then
@@ -227,6 +252,7 @@ local function setWaypoint(map, x, y, label, radius)
     pcall(function()
       C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(map, x / 100, y / 100))
       if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then C_SuperTrack.SetSuperTrackedUserWaypoint(true) end
+      RS.Guide.ScalePin()
     end)
   end
 end
