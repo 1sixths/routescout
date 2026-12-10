@@ -428,6 +428,19 @@ local function learned()
 end
 
 -- The blended weights, per point, in "pivot points" (1 = one point of the class's main stat).
+-- Talents: multiply or add to the weights (crit-damage talents, stat-% talents, Spirit -> spell power).
+local function talentAdjust(out)
+  if not (RS.Talents and RS.Talents.Adjust) then return out end
+  local ok, adj = pcall(RS.Talents.Adjust)
+  if not ok or type(adj) ~= "table" then
+    if RS.RecordError then RS.RecordError("talents-adjust", adj) end
+    return out
+  end
+  for k, m in pairs(adj.mult or {}) do if out[k] then out[k] = out[k] * m end end
+  for k, a in pairs(adj.add or {}) do out[k] = (out[k] or 0) + a * (out.sp or 0) end
+  return out
+end
+
 function G.Weights()
   if G.wcache then return G.wcache end
   local c = cls()
@@ -440,6 +453,7 @@ function G.Weights()
     local out = {}
     for k, v in pairs(D) do if k ~= "pivot" then out[k] = v end end
     for k, v in pairs(simW) do out[k] = v end
+    out = talentAdjust(out)
     G.wcache, G.fromSim = out, true
     return out
   end
@@ -462,6 +476,7 @@ function G.Weights()
       G.learnedShare = a
     end
   end
+  out = talentAdjust(out)
   G.wcache = out
   return out
 end
@@ -472,7 +487,10 @@ function G.Score(link)
   local w, s = G.Weights(), 0
   for k, v in pairs(st) do
     local school = k:match("^sp_(%u+)$")
-    if school then s = s + v * (w.sp or 0) * G.SchoolShare(school)
+    if school then
+      local tm = 1
+      if RS.Talents and RS.Talents.adj and RS.Talents.adj.school then tm = RS.Talents.adj.school[school] or 1 end
+      s = s + v * (w.sp or 0) * G.SchoolShare(school) * tm
     else s = s + v * (w[k] or 0) end
   end
   return s
@@ -734,6 +752,10 @@ function G.Report()
   local d = db()
   local w = G.Weights()
   RS.Say("%s", string.format("Gear model: %d min of combat learned (%d%% of the weighting).", math.floor(d.secs / 60), math.floor((G.learnedShare or 0) * 100)))
+  if RS.Talents and RS.Talents.Report then
+    local ok, err = pcall(RS.Talents.Report, function(m) RS.Say("%s", m) end)
+    if not ok then RS.Say("%s", "Talents: report failed (" .. tostring(err) .. ")"); if RS.RecordError then RS.RecordError("talents-report", err) end end
+  end
   local tot = d.white + d.phys + d.magic + d.dot + d.pet + (d.wand or 0)
   if tot > 0 then
     RS.Say("%s", string.format("Your damage: auto attacks %d%%, abilities %d%%, spells %d%%, over time %d%%, pet %d%%%s.",
