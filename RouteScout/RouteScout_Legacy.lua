@@ -333,20 +333,22 @@ function L.Needs(dungeonName)
   if type(dungeonName) ~= "string" then return nil end
   local st = L.Status()
   local set = addonDungeons()
-  local foundTier, res, any = nil, true, false
+  local foundTier, res, any, tierDone = nil, true, false, nil
   for ti, t in ipairs(TIERS) do
     for ii, it in ipairs(t.items) do
       local match = (resolveDungeon(it, set) == dungeonName)
       if not match then for _, n in ipairs(it.names) do if n == dungeonName then match = true end end end
       if match then
         any = true
-        foundTier = foundTier or t.name
+        if not foundTier then foundTier = t.name; tierDone = st.tiers[ti] and st.tiers[ti].done end
         res = combine(res, st.tiers[ti].items[ii].done)
       end
     end
   end
   if not any then return nil end
-  return foundTier, res
+  -- a finished challenge needs nothing more, even dungeons you never ran for it
+  if tierDone == true then res = true end
+  return foundTier, res, tierDone
 end
 
 function L.Probe()

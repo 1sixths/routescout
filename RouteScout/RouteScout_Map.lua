@@ -780,7 +780,12 @@ local function build()
     if ev == "MODIFIER_STATE_CHANGED" and down == 1 and (key == "LALT" or key == "RALT") then
       local h = M.hovered
       if h and type(h.IsVisible) == "function" and h:IsVisible() and h:IsMouseOver() then
-        if h.item then M.Pin(h.item.id, h.item.rowData and h.item.rowData.o.qs) elseif h.id then M.Pin(h.id) end
+        if h.item then M.Pin(h.item.id, h.item.rowData and h.item.rowData.o.qs)
+        elseif h.c and h.c.dungeon and h.c.d then
+          local qs = {}
+          for _, q in ipairs(h.c.d.q) do qs[#qs + 1] = q.q end
+          M.Pin(h.c.id, qs)
+        elseif h.id then M.Pin(h.id) end
       end
     end
   end)
@@ -842,9 +847,17 @@ local dg, dgRows = nil, {}
 local DG_W = 340
 local TIERS = { { "Novice Spelunker", 15, 25 }, { "Experienced Spelunker", 26, 45 }, { "Master Spelunker", 46, 60 } }
 
+local function dgQs(c)
+  local qs = {}
+  for _, q in ipairs(c.d.q) do qs[#qs + 1] = q.q end
+  return qs
+end
+
 local function dgTip(row)
   local c = row.c
   local dd = c.d
+  M.hovered = row
+  if IsAltKeyDown and IsAltKeyDown() and M.Pin then return M.Pin(c.id, dgQs(c)) end
   GameTooltip:SetOwner(row, "ANCHOR_CURSOR")
   GameTooltip:AddLine(dd.name, 1, 1, 1)
   local st, top, bossL = RS.Planner.DungeonWindow(dd)
@@ -855,6 +868,14 @@ local function dgTip(row)
   local L = UnitLevel("player")
   if L > top then GameTooltip:AddLine(fmt("You've out-leveled it (%d levels over the boss): a quick solo detour, no real XP.", L - bossL), 1, .8, .4, true)
   else GameTooltip:AddLine(fmt("Fits your route from level %d%s.", st, (RS.Planner.Comfort() == "easier") and " (staying at or below your level)" or ""), .7, .7, .7, true) end
+  if RS.Legacy and RS.Legacy.Needs then
+    local ok, tn, done, tierDone = pcall(RS.Legacy.Needs, dd.name)
+    if ok and tn then
+      if tierDone == true then GameTooltip:AddLine(fmt("Legacy: %s, already done.", tn), .5, .8, .5, true)
+      elseif done == true then GameTooltip:AddLine(fmt("Legacy: %s, this one is done.", tn), .5, .8, .5, true)
+      else GameTooltip:AddLine(fmt("Legacy: %s, not done yet (you still need this one).", tn), 1, .82, 0, true) end
+    end
+  end
   local delta = RS.Path.dgDelta and RS.Path.dgDelta[c.id]
   if RS.Path.Wants()[c.id] then GameTooltip:AddLine("Checked: your plan fits this run in.", .4, 1, .4, true)
   elseif delta then
@@ -912,7 +933,13 @@ function M.DrawDungeons()
     header(fmt("%s  (%d-%d)%s", tier[1], tier[2], tier[3], extra))
     for _, c in ipairs(list) do
       local _, _, bl = RS.Planner.DungeonWindow(c.d)
-      if ((bl <= 25 and 1) or (bl <= 45 and 2) or 3) == ti then
+      -- grouped by the Legacy challenge it counts for (so the header matches), else by boss level
+      local sec = (bl <= 25 and 1) or (bl <= 45 and 2) or 3
+      if RS.Legacy and RS.Legacy.Needs then
+        local ok, tn = pcall(RS.Legacy.Needs, c.d.name)
+        if ok and tn then for k, tt in ipairs(TIERS) do if tt[1] == tn then sec = k end end end
+      end
+      if sec == ti then
         n = n + 1
         local r = dgRows[n]
         if not r then r = CreateFrame("Frame", nil, content2); r:SetSize(DG_W - 40, 20); dgRows[n] = r end
@@ -938,13 +965,17 @@ function M.DrawDungeons()
         local inRoute = false
         for _, sg in ipairs(RS.Path.Segments()) do if sg.id == c.id then inRoute = true end end
         local tag = ""
-        local tierName, done = RS.Legacy and RS.Legacy.Needs and RS.Legacy.Needs(c.d.name)
-        if tierName and not done then tag = " |cffffd100L|r" end
+        local tierName, done, tierDone
+        if RS.Legacy and RS.Legacy.Needs then
+          local ok, a, b, cc = pcall(RS.Legacy.Needs, c.d.name)
+          if ok then tierName, done, tierDone = a, b, cc end
+        end
+        if tierName and done ~= true and tierDone ~= true then tag = " |cffffd100L|r" end
         local _, _, bl2 = RS.Planner.DungeonWindow(c.d)
         r.t:SetText(fmt("%s%s |cff888888boss %d|r", c.d.name, tag, bl2))
+        local delta = RS.Path.dgDelta and RS.Path.dgDelta[c.id]
         local lit = inRange or wants[c.id] or (L > wtop and delta)
         r.t:SetTextColor(lit and 1 or .55, lit and 1 or .55, lit and 1 or .55)
-        local delta = RS.Path.dgDelta and RS.Path.dgDelta[c.id]
         if wants[c.id] then r.d:SetText("|cff4da6ffyour pick|r")
         elseif inRoute then r.d:SetText("|cff40ff40suggested|r")
         elseif L > wtop and delta then r.d:SetText(fmt("|cff999999+%d min, no XP|r", math.floor(delta / 60 + .5)))

@@ -357,6 +357,7 @@ local function soloSecs(over) return over >= 10 and 25 * 60 or (over >= 5 and 40
 local function dungeonOffer(dc, s)
   local d = dc.d
   local wanted = P.want and P.want[dc.id]
+  for _, p in ipairs(s.path or {}) do if p.id == dc.id then return nil end end   -- once per plan
   local start, top, bossL = P.DungeonWindow(d)
   if wanted and s.L > top then
     -- out-leveled: a solo run there and back; only quests you're still carrying come along
@@ -400,6 +401,7 @@ local function dungeonOffer(dc, s)
   local rate = math.max(s.xbar or 0, (P.routeRate or 0) * 0.9)
   local upg = RouteScoutDB and RouteScoutDB.settings and RouteScoutDB.settings.dgUpgrades
   local qs, qx, extra = {}, 0, 0
+  local gearExtra, nGear = 0, 0
   for _, q in ipairs(cand) do
     local cost = 0
     if RS.Travel and RS.Solve and ent and not (s.inLog and s.inLog[q.q]) then
@@ -424,22 +426,24 @@ local function dungeonOffer(dc, s)
     end
     local x = qxp(q.xp, q.ql, s.L)
     local worth = cost <= 120 or rate <= 0 or x / cost >= rate
-      or (upg and RS.Gear and RS.Gear.QuestHasUpgrade and RS.Gear.QuestHasUpgrade(q.q))
     if worth then qs[#qs + 1] = q.q; qx = qx + x; extra = extra + cost
+    elseif upg and RS.Gear and RS.Gear.QuestHasUpgrade and RS.Gear.QuestHasUpgrade(q.q) then
+      -- kept for its gear: its time counts in the plan, but not when judging whether the run is worth it
+      qs[#qs + 1] = q.q; qx = qx + x; extra = extra + cost; gearExtra = gearExtra + cost; nGear = nGear + 1
     else skipped[#skipped + 1] = { q = q.q, why = "far", extra = cost } end
   end
-  if #qs < 2 and not wanted then return nil end
+  if #qs - nGear < 2 and not wanted then return nil end
   dc.skipped = skipped
   local secs = DUNGEON_SECS + extra
-  return secs, math.floor(qx + mobxp(s.L) * XR * 75 + 0.5), qs, {}
+  return secs, math.floor(qx + mobxp(s.L) * XR * 75 + 0.5), qs, {}, secs - gearExtra
 end
 
 local function makeOpt(s, c, minQ)
   if c.dungeon then
-    local secs, xp, qs = dungeonOffer(c, s)
+    local secs, xp, qs, _, judge = dungeonOffer(c, s)
     if not secs then return nil end
     local tr = travel(s, c)
-    return { rate = xp / (secs + tr + PRM.SWITCH), c = c, tr = tr, secs = secs, xp = xp, qs = qs, pen = PRM.SWITCH, stretch = {} }
+    return { rate = xp / ((judge or secs) + tr + PRM.SWITCH), c = c, tr = tr, secs = secs, xp = xp, qs = qs, pen = PRM.SWITCH, stretch = {} }
   end
   if c.hi < s.L - 5 or c.lo > s.L + 3 then return nil end
   if c.lo <= 2 and START_ZONES[c.z] and c.z ~= HOME then return nil end
@@ -530,6 +534,37 @@ local function proj(x)
   return x.t + x.pen + remainingXP(x) / (grindRate(x.L) * 2.2)
 end
 
+-- A finished plan that went wrong (a section repeated over and over, or never reaching 60) is
+-- marked .bad and logged once with a short summary, so its time isn't shown as a real cost.
+local badSeen = {}
+function P.CheckPlan(x, why)
+  if not x or not x.path then return x end
+  local reason = (x.L or 0) < 60 and (why or "didn't reach 60") or nil
+  local count, runId, run = {}, nil, 0
+  for _, p in ipairs(x.path) do
+    if p.id ~= "grind" then
+      count[p.id] = (count[p.id] or 0) + 1
+      local dg = type(p.id) == "string" and p.id:find("^dg:")
+      if dg and count[p.id] > 1 and not reason then reason = "dungeon twice: " .. tostring(p.name or p.id) end
+      -- the same section again and again without gaining levels
+      if p.id == runId and (p.L1 or 0) <= (p.L0 or 0) then run = run + 1 else runId, run = p.id, 0 end
+      if run >= 4 and not reason then reason = "stuck on " .. tostring(p.name or p.id) end
+    end
+  end
+  if #x.path > 250 and not reason then reason = "too many steps (" .. #x.path .. ")" end
+  if reason then
+    x.bad = reason
+    local key = reason .. "@" .. tostring(math.floor(x.path[1] and x.path[1].L0 or 0))
+    if not badSeen[key] then
+      badSeen[key] = true
+      local parts = {}
+      for i = 1, math.min(8, #x.path) do local p = x.path[i]; parts[#parts + 1] = tostring(p.name or p.id) .. " " .. tostring(p.L0) .. ">" .. tostring(p.L1) end
+      if RS.RecordError then RS.RecordError("plan-bad", string.format("%s; %d steps, ends level %s, %d h; starts: %s", reason, #x.path, tostring(x.L), math.floor((x.t or 0) / 3600), table.concat(parts, " | "))) end
+    end
+  end
+  return x
+end
+
 local function complete(s, beam, branch)
   local fr = { s }
   for _ = 1, 400 do
@@ -537,7 +572,7 @@ local function complete(s, beam, branch)
     for _, x in ipairs(fr) do if x.L < 60 then all = false break end end
     if all then
       table.sort(fr, function(a, b) return a.t + a.pen < b.t + b.pen end)
-      return fr[1]
+      return P.CheckPlan(fr[1])
     end
     local nx = {}
     for _, x in ipairs(fr) do
@@ -560,7 +595,7 @@ local function complete(s, beam, branch)
     fr = {}
     for i = 1, math.min(beam, #nx) do fr[i] = nx[i] end
   end
-  return fr[1]
+  return P.CheckPlan(fr[1], "step limit")
 end
 
 -- Follow a path exactly from state s (sections that offer nothing now are skipped).
@@ -1096,7 +1131,8 @@ function P.ComfortTotals(s)
   local out, co = {}, coroutine.running()
   for _, k in ipairs(P.ORDER) do
     if co then CO_COMF[co] = k end
-    out[k] = complete(s, 6, 5).t
+    local r = complete(s, 6, 5)
+    out[k] = (not r.bad) and r.t or nil
   end
   if co then CO_COMF[co] = nil end
   return out

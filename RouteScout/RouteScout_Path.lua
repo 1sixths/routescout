@@ -216,7 +216,7 @@ function Path.ComputeDungeonDeltas()
         if Path.deltaCancel then P.want = saveWant; return nil end
         P.want = w
         local r = fitPlan(s, d, info0)
-        if r and r.fitted and r.fitted[c.id] then out[c.id] = r.best.t - base.best.t end
+        if r and r.fitted and r.fitted[c.id] and not r.best.bad and not base.best.bad then out[c.id] = r.best.t - base.best.t end
       end
     end
     P.want = saveWant
