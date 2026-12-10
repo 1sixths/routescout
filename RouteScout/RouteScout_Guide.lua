@@ -366,6 +366,8 @@ local function minutes(sec) return fmt("%dm", floor(sec / 60 + 0.5)) end
 local function row(i)
   if not rows[i] then
     local fs = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    local sty = RS.Style
+    if sty and sty.IsModern() then sty.Text(fs) end
     fs:SetJustifyH("LEFT")
     fs:SetWordWrap(true)
     if fs.SetNonSpaceWrap then fs:SetNonSpaceWrap(true) end
@@ -473,6 +475,8 @@ local function makeButton(parent, label, x, onClick)
   b:SetPoint("BOTTOMLEFT", parent, "BOTTOMLEFT", x, 6)
   b:SetText(label)
   b:SetScript("OnClick", onClick)
+  local sty = RS.Style
+  if sty and sty.IsModern() then sty.Button(b) end
   return b
 end
 
@@ -496,6 +500,9 @@ local function build()
   local bg = frame:CreateTexture(nil, "BACKGROUND")
   bg:SetAllPoints()
   bg:SetColorTexture(0, 0, 0, 0.65)
+  local sty = RS.Style
+  local modern = sty and sty.IsModern()
+  if modern then pcall(bg.SetAlpha, bg, 0); sty.Panel(frame, sty.C.panel, sty.C.border, 8) end
 
   title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
   title:SetPoint("TOPLEFT", 8, -6)
@@ -504,6 +511,7 @@ local function build()
   sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -2)
   sub:SetJustifyH("LEFT")
   sub:SetWordWrap(true)
+  if modern then sty.Text(title); sty.Text(sub) end
 
   makeButton(frame, "Prev", 8, function() goTo(state().index - 1, "prev") end)
   makeButton(frame, "Next", 64, function() goTo(state().index + 1, "skip") end)

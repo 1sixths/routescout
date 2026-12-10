@@ -7,6 +7,13 @@ local M = {}
 RS.Map = M
 local fmt = string.format
 
+-- Optional modern look (RouteScout_Style.lua): lookKit() is the style kit when it is on, else nil.
+local function lookKit()
+  local s = RS.Style
+  return s and s.IsModern() and s or nil
+end
+local function skinFS(fs) local s = lookKit(); if s then s.Text(fs) end end
+
 local WIN_W, WIN_H, SIDE_W = 1060, 640, 330
 local MAP_W = WIN_W - SIDE_W - 36
 local maximized = false
@@ -43,7 +50,7 @@ local function gearIcons(b, gr, anchorRight)
     b.gi = {}
     for k, tex in ipairs({ "Interface\\Icons\\INV_Sword_04", "Interface\\Icons\\INV_Shield_06", "Interface\\Icons\\INV_Misc_Bag_10" }) do
       local t = b:CreateTexture(nil, "OVERLAY"); t:SetSize(13, 13); t:SetTexture(tex)
-      local n = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); n:SetPoint("BOTTOMRIGHT", t, "BOTTOMRIGHT", 3, -2)
+      local n = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); n:SetPoint("BOTTOMRIGHT", t, "BOTTOMRIGHT", 3, -2); skinFS(n)
       b.gi[k] = { t = t, n = n }
     end
   end
@@ -73,6 +80,7 @@ local function getBox(i)
   b.name = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); b.name:SetPoint("TOPLEFT", 5, -4); b.name:SetJustifyH("LEFT")
   b.lv = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); b.lv:SetPoint("TOPLEFT", b.name, "BOTTOMLEFT", 0, -1)
   b.now = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); b.now:SetPoint("TOPRIGHT", -3, -3); b.now:SetText("NOW"); b.now:SetTextColor(1, .82, 0)
+  skinFS(b.name); skinFS(b.lv); skinFS(b.now)
   b:RegisterForClicks("LeftButtonUp")
   b:SetScript("OnClick", function(self) M.Click(self.id) end)
   b:SetScript("OnEnter", function(self) M.Tip(self) end)
@@ -94,7 +102,7 @@ local function getStop(i)
   s = CreateFrame("Frame", nil, content)
   s:SetSize(18, 18); s:SetFrameLevel(content:GetFrameLevel() + 20)
   s.t = s:CreateTexture(nil, "ARTWORK"); s.t:SetAllPoints(); s.t:SetTexture("Interface\\COMMON\\Indicator-Gray")
-  s.n = s:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); s.n:SetPoint("CENTER")
+  s.n = s:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); s.n:SetPoint("CENTER"); skinFS(s.n)
   stops[i] = s
   return s
 end
@@ -238,16 +246,18 @@ local function draw()
   local show
   if not showAll then show = {}; for k in pairs(opt) do show[k] = true end end
   local H = doLayout(segs, show, L)
+  -- wide enough for the last box (boxes have a minimum width, so late zones run past level 60)
   local W = LX(60.5) + 20
+  for _, g in pairs(layout) do if g.x and g.w then W = math.max(W, g.x + g.w + 20) end end
   content:SetSize(math.max(W, MAP_W), math.max(H, WIN_H - 60))
-  if frame.hbar then frame.hbar:SetMinMaxValues(0, math.max(1, math.max(W, MAP_W) - MAP_W)) end
+  M.SyncBars()
   -- level ruler
   for _, fs in ipairs(labels) do fs:Hide() end
   local li = 0
   local function label(text, x, y, r, g, b)
     li = li + 1
     local fs = labels[li]
-    if not fs then fs = content:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall"); labels[li] = fs end
+    if not fs then fs = content:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall"); labels[li] = fs; skinFS(fs) end
     fs:ClearAllPoints(); fs:SetPoint("TOPLEFT", content, "TOPLEFT", x, -y)
     fs:SetText(text); fs:SetTextColor(r or .6, g or .65, b or .65); fs:Show()
   end
@@ -338,6 +348,7 @@ local function treeButton(r, k)
   b.edge[4]:SetPoint("TOPRIGHT"); b.edge[4]:SetPoint("BOTTOMRIGHT"); b.edge[4]:SetWidth(2)
   b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   b.text:SetPoint("TOPLEFT", 4, -3); b.text:SetPoint("BOTTOMRIGHT", -4, 3); b.text:SetJustifyH("LEFT"); b.text:SetJustifyV("TOP")
+  skinFS(b.text)
   b:SetScript("OnClick", function(self) M.TreeClick(self) end)
   b:SetScript("OnEnter", function(self) M.TreeTip(self) end)
   b:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -361,7 +372,7 @@ local function drawSide()
   local nowId
   local function header(i, text)
     local lbl = treeLabels[i]
-    if not lbl then lbl = side:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); treeLabels[i] = lbl end
+    if not lbl then lbl = side:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); treeLabels[i] = lbl; skinFS(lbl) end
     lbl:ClearAllPoints(); lbl:SetPoint("TOPLEFT", side, "TOPLEFT", 10, y)
     lbl:SetText(text); lbl:Show()
     y = y - 15
@@ -510,7 +521,8 @@ function M.Pin(id, qs)
   if not pin then
     pin = CreateFrame("Frame", nil, UIParent, "TooltipBackdropTemplate")
     pin:SetFrameStrata("TOOLTIP"); pin:EnableMouse(true)
-    pin.title = pin:CreateFontString(nil, "OVERLAY", "GameFontNormal"); pin.title:SetPoint("TOPLEFT", 10, -8)
+    local s = lookKit(); if s then s.Tooltip(pin) end
+    pin.title = pin:CreateFontString(nil, "OVERLAY", "GameFontNormal"); pin.title:SetPoint("TOPLEFT", 10, -8); skinFS(pin.title)
     pin.lines = {}
     pin:SetScript("OnUpdate", function(self)
       if not self:IsMouseOver(8, -8, -8, 8) and not (GameTooltip:IsShown() and GameTooltip:IsMouseOver()) then
@@ -527,7 +539,7 @@ function M.Pin(id, qs)
     if not l then
       l = CreateFrame("Button", nil, pin)
       l:SetHeight(16)
-      l.t = l:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); l.t:SetPoint("LEFT")
+      l.t = l:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); l.t:SetPoint("LEFT"); skinFS(l.t)
       l:SetScript("OnEnter", function(self) GameTooltip:SetOwner(self, "ANCHOR_RIGHT"); GameTooltip:SetHyperlink(self.link); GameTooltip:Show() end)
       l:SetScript("OnLeave", function() GameTooltip:Hide() end)
       l:SetScript("OnClick", function(self) if IsModifiedClick and IsModifiedClick("CHATLINK") and ChatEdit_InsertLink then ChatEdit_InsertLink(self.link) end end)
@@ -613,6 +625,8 @@ end
 ---------------------------------------------------------------------------
 local function build()
   frame = CreateFrame("Frame", "RouteScoutMapFrame", UIParent, "BasicFrameTemplateWithInset")
+  local sty = lookKit()
+  if sty then sty.Window(frame) end           -- modern look: flat panel instead of the template art
   frame:Hide()                                -- built hidden: the first click shows it
   frame:SetSize(WIN_W, WIN_H)
   frame:SetPoint("CENTER")
@@ -631,13 +645,16 @@ local function build()
   scroll:SetScrollChild(content)
   scroll:EnableMouseWheel(true)
   local function clamp(v, max) return math.max(0, math.min(v, math.max(0, max))) end
+  -- wheel: up/down; Shift + wheel: sideways by level
   scroll:SetScript("OnMouseWheel", function(self, delta)
     if IsShiftKeyDown and IsShiftKeyDown() then
-      self:SetVerticalScroll(clamp(self:GetVerticalScroll() - delta * 40, content:GetHeight() - self:GetHeight()))
-    else
       local v = clamp(self:GetHorizontalScroll() - delta * LV, content:GetWidth() - self:GetWidth())
       self:SetHorizontalScroll(v)
       if frame.hbar then frame.hbar:SetValue(v) end
+    else
+      local v = clamp(self:GetVerticalScroll() - delta * 40, content:GetHeight() - self:GetHeight())
+      self:SetVerticalScroll(v)
+      if frame.vbar then frame.vbar:SetValue(v) end
     end
   end)
   -- a sideways scroll bar under the map (drag it, or use the mouse wheel)
@@ -649,8 +666,28 @@ local function build()
     hb:SetScript("OnValueChanged", function(_, v) scroll:SetHorizontalScroll(v) end)
     frame.hbar = hb
   end
-  local hint = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-  hint:SetPoint("TOPLEFT", 16, -16); hint:SetText("Mouse wheel: scroll by level  -  Shift + wheel: up/down")
+  -- an up/down scroll bar beside the map
+  do
+    local vb = CreateFrame("Slider", nil, frame)
+    vb:SetOrientation("VERTICAL")
+    vb:SetPoint("TOPLEFT", scroll, "TOPRIGHT", 2, 0); vb:SetPoint("BOTTOMLEFT", scroll, "BOTTOMRIGHT", 2, 0); vb:SetWidth(12)
+    local tr = vb:CreateTexture(nil, "BACKGROUND"); tr:SetAllPoints(); tr:SetColorTexture(0, 0, 0, .35)
+    vb:SetThumbTexture("Interface\\Buttons\\UI-ScrollBar-Knob")
+    local th = vb:GetThumbTexture(); if th then th:SetSize(16, 24) end
+    vb:SetMinMaxValues(0, 1); vb:SetValueStep(1); vb:SetValue(0)
+    vb:EnableMouseWheel(true)
+    vb:SetScript("OnMouseWheel", function(_, d) local sh = scroll:GetScript("OnMouseWheel"); if sh then sh(scroll, d) end end)
+    vb:SetScript("OnValueChanged", function(_, v) scroll:SetVerticalScroll(v) end)
+    frame.vbar = vb
+  end
+  -- scrolling help behind a small "?"
+  local qb = CreateFrame("Button", nil, frame)
+  qb:SetSize(16, 16); qb:SetPoint("TOPLEFT", 10, -6)
+  local qt = qb:CreateFontString(nil, "OVERLAY", "GameFontNormal"); qt:SetPoint("CENTER"); qt:SetText("?")
+  qb:SetScript("OnEnter", function(self) GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT"); GameTooltip:AddLine("Scrolling the map", 1, 1, 1)
+    GameTooltip:AddLine("Mouse wheel: up/down. Shift + wheel: sideways, one level at a time. Or drag the scroll bars.", .9, .9, .9, true); GameTooltip:Show() end)
+  qb:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  frame.help = qb
   local bg = content:CreateTexture(nil, "BACKGROUND"); bg:SetAllPoints(); bg:SetColorTexture(.07, .14, .16, 1)
 
   side = CreateFrame("Frame", nil, frame)
@@ -726,13 +763,17 @@ local function build()
     return b
   end
   -- plan options as checkboxes (changing one replans)
-  local function option(y, text, tip, get, set)
+  local function option(y, text, tip, get, set, noReplan)
     local c = CreateFrame("CheckButton", nil, side, "UICheckButtonTemplate")
     c:SetSize(22, 22); c:SetPoint("BOTTOMLEFT", 8, y)
     local t = side:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); t:SetPoint("LEFT", c, "RIGHT", 2, 0); t:SetText(text)
     c:SetChecked(get())
-    c:SetScript("OnClick", function(self) set(self:GetChecked() and true or false); RS.Path.DB().sugg = nil; RS.Path.reason = "setting"; replan(); M.ComputeComfort() end)
-    c:SetScript("OnEnter", function(self) GameTooltip:SetOwner(self, "ANCHOR_TOP"); GameTooltip:AddLine(text, 1, 1, 1); GameTooltip:AddLine(tip, .9, .9, .9, true); GameTooltip:AddLine("Changing this replans your route.", 1, .82, 0, true); GameTooltip:Show() end)
+    c:SetScript("OnClick", function(self)
+      set(self:GetChecked() and true or false)
+      if noReplan then return end                              -- a setting that doesn't touch the plan
+      RS.Path.DB().sugg = nil; RS.Path.reason = "setting"; replan(); M.ComputeComfort()
+    end)
+    c:SetScript("OnEnter", function(self) GameTooltip:SetOwner(self, "ANCHOR_TOP"); GameTooltip:AddLine(text, 1, 1, 1); GameTooltip:AddLine(tip, .9, .9, .9, true); if not noReplan then GameTooltip:AddLine("Changing this replans your route.", 1, .82, 0, true) end; GameTooltip:Show() end)
     c:SetScript("OnLeave", function() GameTooltip:Hide() end)
   end
   option(140, "Switch routes without asking",
@@ -752,6 +793,10 @@ local function build()
   option(74, "Include group (elite) quests when worth it",
     "Elite quests need a group or take ~3x as long solo. The plan keeps them only when they're worth that time.",
     function() return RS.Planner.Group() ~= "skip" end, function(v) RS.Planner.SetGroup(v and "include" or "skip") end)
+  option(184, "Modern look",
+    "A flatter, modern style for RouteScout's windows. Takes effect after a UI reload.",
+    function() return RS.Style and RS.Style.Look() == "modern" end,
+    function(v) if RS.Style then RS.Style.SetLook(v and "modern" or "classic") end end, true)
   button("Plan from here", 10, 38, "Plan again from where you're standing now (keeps your picks). Use it when you've moved on: a hearth, a new continent, questing somewhere else.", function()
     RS.Path.PlanFromHere(function() M.comfortTotals = nil; M.Draw(); if frame and frame:IsShown() then M.ComputeComfort() end end); M.Draw() end)
   button("Start over", 148, 38, "Drop all your picks and plan fresh from where you are. Asks first.", function()
@@ -800,6 +845,11 @@ local function build()
   local mx = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
   mx:SetSize(80, 18); mx:SetPoint("TOPRIGHT", -28, -2); mx:SetText("Maximize")
   mx:SetScript("OnClick", function() M.SetMaximized(not maximized); mx:SetText(maximized and "Restore" or "Maximize") end)
+  if sty then
+    sty.Panel(side, sty.C.row, sty.C.line, 8)
+    sty.Button(mx)
+    sty.ApplyModern(frame)                    -- checkboxes, buttons, scroll bars, fonts
+  end
 end
 
 -- Big window: fills the screen (the map gets wider, the side panel roomier).
@@ -817,6 +867,7 @@ function M.SetMaximized(on)
   if frame.hbar then frame.hbar:SetSize(MAP_W - 8, 14) end
   side:SetSize(SIDE_W, WIN_H - 40)
   M.Draw()
+  if M.dgFrame and M.dgFrame:IsShown() and M.PlaceDungeons then M.PlaceDungeons() end
 end
 
 function M.ComputeComfort()
@@ -920,7 +971,7 @@ function M.DrawDungeons()
     n = n + 1
     local r = dgRows[n]
     if not r then r = CreateFrame("Frame", nil, content2); r:SetSize(DG_W - 40, 18); dgRows[n] = r end
-    if not rawget(r, "hdr") then r.hdr = r:CreateFontString(nil, "OVERLAY", "GameFontNormal"); r.hdr:SetPoint("LEFT", 2, 0) end
+    if not rawget(r, "hdr") then r.hdr = r:CreateFontString(nil, "OVERLAY", "GameFontNormal"); r.hdr:SetPoint("LEFT", 2, 0); skinFS(r.hdr) end
     r.hdr:SetText(text); r.hdr:Show()
     if rawget(r, "cb") then r.cb:Hide(); r.t:Hide(); r.d:Hide(); if rawget(r, "gi") then for _, g in ipairs(r.gi) do g.t:Hide(); g.n:Hide() end end end
     r:ClearAllPoints(); r:SetPoint("TOPLEFT", 4, y); r:Show()
@@ -956,6 +1007,7 @@ function M.DrawDungeons()
             RS.Path.SetWant(row.c.id, self:GetChecked())
             replan()
           end)
+          local s = lookKit(); if s then s.ApplyModern(r) end      -- modern look: once per row
         end
         r.c = c
         r.cb:Show(); r.t:Show(); r.d:Show()
@@ -994,11 +1046,42 @@ function M.DrawDungeons()
   content2:SetHeight(-y + 10)
 end
 
+-- Scroll bars follow the map's size (after a redraw or a resize)
+function M.SyncBars()
+  if not (scroll and content) then return end
+  local mw = math.max(0, content:GetWidth() - scroll:GetWidth())
+  local mh = math.max(0, content:GetHeight() - scroll:GetHeight())
+  if frame.hbar then frame.hbar:SetMinMaxValues(0, math.max(1, mw)); if (frame.hbar:GetValue() or 0) > mw then frame.hbar:SetValue(mw) end end
+  if frame.vbar then
+    frame.vbar:SetMinMaxValues(0, math.max(1, mh))
+    if (frame.vbar:GetValue() or 0) > mh then frame.vbar:SetValue(mh) end
+    if mh <= 0 then frame.vbar:Hide() else frame.vbar:Show() end
+  end
+end
+
+-- The dungeon list opens beside the map; if that would leave the screen (e.g. maximized), it
+-- opens inside the window instead, over the right side of the map.
+local function placeDungeons()
+  if not dg then return end
+  dg:ClearAllPoints()
+  local right = frame:GetRight() or 0
+  local screen = UIParent:GetRight() or (UIParent:GetWidth() or 0)
+  local s1, s2 = frame:GetEffectiveScale() or 1, UIParent:GetEffectiveScale() or 1
+  if (right * s1 + (DG_W + 4) * s1) > screen * s2 then
+    dg:SetPoint("TOPRIGHT", side, "TOPLEFT", -20, 2)
+  else
+    dg:SetPoint("TOPLEFT", frame, "TOPRIGHT", 2, 0)
+  end
+end
+M.PlaceDungeons = placeDungeons
+
 function M.ToggleDungeons()
   if not dg then
     dg = CreateFrame("Frame", "RouteScoutDungeonFrame", frame, "BasicFrameTemplateWithInset")
+    local sty = lookKit()
+    if sty then sty.Window(dg) end
     dg:SetSize(DG_W, 560); dg:SetPoint("TOPLEFT", frame, "TOPRIGHT", 2, 0)
-    dg:SetFrameStrata("HIGH")
+    dg:SetFrameStrata("DIALOG"); dg:SetClampedToScreen(true)
     local tt = rawget(dg, "TitleText"); if type(tt) == "table" then tt:SetText("Dungeons") end
     local up = CreateFrame("CheckButton", nil, dg, "UICheckButtonTemplate")
     up:SetSize(22, 22); up:SetPoint("TOPLEFT", 10, -28)
@@ -1015,8 +1098,9 @@ function M.ToggleDungeons()
     sf:SetPoint("TOPLEFT", 8, -80); sf:SetPoint("BOTTOMRIGHT", -28, 8)
     local c2 = CreateFrame("Frame", nil, sf); c2:SetSize(DG_W - 40, 800); sf:SetScrollChild(c2)
     dg.content = c2
+    if sty then sty.ApplyModern(dg) end
     M.dgFrame = dg
     dg:Hide()
   end
-  if dg:IsShown() then dg:Hide() else dg:Show(); M.DrawDungeons() end
+  if dg:IsShown() then dg:Hide() else placeDungeons(); dg:Show(); M.DrawDungeons() end
 end

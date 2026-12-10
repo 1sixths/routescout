@@ -13,7 +13,7 @@ local ADDON = ...
 local RS = {}
 _G.RouteScout = RS
 
-local VERSION = "0.9.8"
+local VERSION = "0.9.9"
 RS.VERSION = VERSION
 local SAMPLE_EVERY = 2          -- seconds between activity samples
 local MAX_SAMPLES = 150000      -- per session safety cap (~83 hours)
@@ -926,6 +926,7 @@ local function help()
   say("/rscout replan  - plan your path again from where you are now")
   say("/rscout reorder - re-order the section you're in from where you stand")
   say("/rscout pace  - how fast you kill (used to time quests and judge grinding)")
+  say("/rscout ui modern|classic  - switch RouteScout's windows to the flatter modern look (or back); needs a UI reload")
   say("/rscout pin <percent>  - size of the gold waypoint pin on the map (default 60)")
   say("/rscout sim  - your simulated damage and what each stat is worth (sim compare [item]: one item)")
   say("/rscout gear  - what the gear model has learned (test: measure your spell power; map/bags/quest: toggle upgrade marks)")
@@ -974,6 +975,12 @@ SlashCmdList.ROUTESCOUT = function(msg)
       if RS.Guide and RS.Guide.ScalePin then pcall(RS.Guide.ScalePin) end
       say("Waypoint pin size: %d%%", v)
     else say("Usage: /rscout pin 60  (waypoint pin size in percent, 20-150)") end
+  elseif cmd == "ui" then
+    local v = (arg or ""):lower()
+    if (v == "modern" or v == "classic") and RS.Style then
+      RS.Style.SetLook(v)
+      say("Look set to %s. Reload the UI (/reload) to apply it.", v)
+    else say("Usage: /rscout ui modern  or  /rscout ui classic  (now: %s)", RS.Style and RS.Style.Look() or "classic") end
   elseif cmd == "switch" then
     if RS.Path and RS.Path.pending then RS.Path.TakeSwitch() else say("No route change waiting.") end
   elseif cmd == "sim" then
