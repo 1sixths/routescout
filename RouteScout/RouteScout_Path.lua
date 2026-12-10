@@ -92,7 +92,7 @@ local function fitPlan(s, d, info0)
   -- put each run after the zone part that leaves you nearest its entrance, once you're its level.
   local fitOn = not (RouteScoutDB.settings and RouteScoutDB.settings.dungeonFit == false)
   local wants = {}
-  for id in pairs(P.want or {}) do wants[#wants + 1] = id end
+  for id in pairs(P.Want() or {}) do wants[#wants + 1] = id end
   local dg = d.picks[1]
   if type(dg) == "string" and dg:find("^dg:") then
     local seenW = false
@@ -191,16 +191,20 @@ Path.dgDelta = {}
 function Path.ComputeDungeonDeltas()
   local d = db()
   local s = Path.lastState
-  if not s or busy or Path.deltaBusy then return end
+  if not s or busy then return end
+  if Path.deltaJob then Path.deltaJob.cancel = true end          -- newer plan: drop the stale run (its "what if" set is its own)
   local info0 = Path.CharacterInfo and Path.CharacterInfo() or {}
-  Path.deltaBusy, Path.deltaCancel, Path.dgStale = true, false, false
-  P.Run(function()
-    local saveWant = P.want
+  Path.deltaBusy, Path.dgStale = true, false
+  Path.deltaProg = nil
+  local job
+  job = P.Run(function()
     local baseWant = {}
     for k in pairs(d.want or {}) do baseWant[k] = true end
-    P.want = baseWant
+    P.SetJobWant(baseWant)
+    Path.deltaCancel = false
     local base = fitPlan(s, d, info0) or P.Plan(s, d.picks, d.sugg)
     local out = {}
+    local todo = {}
     for _, c in ipairs(P.Chunks()) do
       local inWin, legacyDetour = false, false
       if c.dungeon and c.d then
@@ -209,23 +213,29 @@ function Path.ComputeDungeonDeltas()
         inWin = s.L >= st - 2 and s.L <= top
         legacyDetour = s.L > top and tier and not ldone
       end
-      if c.dungeon and c.d and (inWin or legacyDetour) and not baseWant[c.id] then
+      if c.dungeon and c.d and (inWin or legacyDetour) and not baseWant[c.id] then todo[#todo + 1] = c end
+    end
+    for i, c in ipairs(todo) do
+      Path.deltaProg = { i, #todo }
+      do
         local w = {}
         for k in pairs(baseWant) do w[k] = true end
         w[c.id] = true
-        if Path.deltaCancel then P.want = saveWant; return nil end
-        P.want = w
+        if Path.deltaCancel then return nil end
+        P.SetJobWant(w)
         local r = fitPlan(s, d, info0)
         if r and r.fitted and r.fitted[c.id] and not r.best.bad and not base.best.bad then out[c.id] = r.best.t - base.best.t end
       end
     end
-    P.want = saveWant
     return out
   end, function(out)
-    Path.deltaBusy = false
+    if Path.deltaJob ~= job then return end
+    Path.deltaBusy, Path.deltaJob, Path.deltaProg = false, nil, nil
     if out then Path.dgDelta = out else Path.dgStale = true end
     if RS.Map and RS.Map.DrawDungeons then pcall(RS.Map.DrawDungeons) end
-  end)
+    if RS.Map and RS.Map.DrawSide then pcall(RS.Map.DrawSide) end
+  end, "deltas")
+  Path.deltaJob = job
 end
 
 -- Final bosses you've killed (this character): finishes a run with no quests, and unchecks a
@@ -270,10 +280,9 @@ function Path.PlanFromHere(cb)
 end
 
 function Path.Recalc(cb)
-  if Path.deltaBusy then
-    Path.deltaCancel = true
-    C_Timer.After(0.2, function() Path.Recalc(cb) end)
-    return
+  if Path.deltaJob then                 -- dungeon "what ifs" are for the old plan: drop them
+    Path.deltaJob.cancel = true
+    Path.deltaJob, Path.deltaBusy, Path.deltaProg = nil, false, nil
   end
   P = RS.Planner
   if not P or not P.Ready() then if cb then cb(nil) end return end

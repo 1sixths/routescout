@@ -21,6 +21,7 @@ local LV = 84                                -- pixels per level
 local TOP, ROUTE_H, LANE_H = 22, 46, 30      -- level ruler, route row, other rows
 local L0x                                    -- the level at the map's left edge
 local frame, scroll, content, side
+local dgStatus
 local boxes, stops, lines, labels, rows = {}, {}, {}, {}, {}
 local layout = {}
 local plan                                   -- last RS.Path result
@@ -182,7 +183,7 @@ local function doLayout(segs, show, L)
     local list = {}
     for _, c in ipairs(RS.Planner.Chunks()) do
       local cc = c.e and c.e[1]
-      if cc == cont and not layout[c.id] and c.hi >= L and (not show or show[c.id]) then list[#list + 1] = c end
+      if cc == cont and not layout[c.id] and c.hi >= L and c.lo <= 60 and (not show or show[c.id]) then list[#list + 1] = c end
     end
     if #list > 0 then
       table.sort(list, function(a, b) if a.lo ~= b.lo then return a.lo < b.lo end return a.hi > b.hi end)
@@ -357,10 +358,11 @@ local function treeButton(r, k)
 end
 
 local function drawSide()
+  if not side then return end
   local total = RS.Path.Total()
   local credit = total and RS.Path.RestedCredit and RS.Path.RestedCredit() or 0
   side.total:SetText(total and fmt("%.0f h", (total - credit) / 3600) or "...")
-  side.sub:SetText(RS.Path.Busy() and "|cffffd100Planning...|r" or (credit >= 60 and fmt("Rough time to level 60 (rested XP saves ~%d min)", credit / 60 + .5) or "Rough time to level 60"))
+  M.UpdateStatus()
   for _, row in pairs(tree) do for _, b in pairs(row) do b:Hide() end end
   for _, l in ipairs(treeLabels) do l:Hide() end
   -- "Now": what you're doing (your pick in blue, or the suggestion in green) and what you could
@@ -415,7 +417,9 @@ local function drawSide()
   local easy = RS.Planner.Comfort() == "easier"
   side.easy:SetChecked(easy)
   local lbl = "Stay at or below my level"
-  if tot and tot.easier and tot.medium then
+  if M.comfortJob then
+    lbl = lbl .. "  (|cffffd100working...|r)"
+  elseif tot and tot.easier and tot.medium then
     local d = (tot.easier - tot.medium) / 3600
     lbl = lbl .. (math.abs(d) < 0.5 and "  (about the same time)" or fmt("  (%+.0fh total)", d))
   end
@@ -454,13 +458,36 @@ function M.DrawSide()
   end
 end
 
+-- Put a tooltip-like frame beside `avoid` (what you're hovering, or the panel it's in): to its
+-- right if that fits on screen, else to its left; level with the cursor; always on screen.
+function M.PositionTip(tip, avoid)
+  if not (tip and avoid and tip.GetWidth) then return end
+  local ok = pcall(function()
+    local ts = tip:GetEffectiveScale() or 1
+    local as = avoid:GetEffectiveScale() or 1
+    local sw, sh = (UIParent:GetWidth() or 1920) * (UIParent:GetEffectiveScale() or 1), (UIParent:GetHeight() or 1080) * (UIParent:GetEffectiveScale() or 1)
+    local w, h = (tip:GetWidth() or 200) * ts, (tip:GetHeight() or 100) * ts
+    local l, r = (avoid:GetLeft() or 0) * as, (avoid:GetRight() or 0) * as
+    local _, cy = GetCursorPosition()
+    cy = cy or sh / 2
+    local x
+    if r + 12 + w <= sw then x = r + 12
+    elseif l - 12 - w >= 0 then x = l - 12 - w
+    else x = math.max(0, sw - w) end
+    local top = math.min(sh, math.max(h, cy + h / 2))
+    tip:ClearAllPoints()
+    tip:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x / ts, top / ts)
+  end)
+  if not ok then tip:ClearAllPoints(); tip:SetPoint("BOTTOMLEFT", avoid, "TOPRIGHT", 4, 4) end
+end
+
 function M.Tip(b)
   local c = RS.Planner.Chunk(b.id)
   M.hovered = b
   if IsAltKeyDown and IsAltKeyDown() and M.Pin then return M.Pin(b.id) end
-  GameTooltip:SetOwner(b, "ANCHOR_CURSOR")
+  GameTooltip:SetOwner(b, "ANCHOR_NONE")
   GameTooltip:AddLine(c.label or c.name)
-  GameTooltip:AddLine(fmt("Quests here are for about levels %d-%d", c.lo, c.hi), .7, .7, .7)
+  GameTooltip:AddLine(fmt("Quests here are for about levels %d-%d", math.min(c.lo, 60), math.min(c.hi, 60)), .7, .7, .7)
   M.GearLines(c, M.planned and M.planned[c.id])
   if c.dungeon then
     GameTooltip:AddLine(fmt("Dungeon: about 90 min including finding a group, plus picking up and handing in its %d quests.", #c.d.q), .8, .8, .8, true)
@@ -495,7 +522,7 @@ function M.Tip(b)
   end
   local picks = RS.Path.Picks()
   if picks[#picks] == b.id then GameTooltip:AddLine("Click again to unpick it.", .6, .8, 1) end
-  GameTooltip:Show()
+  GameTooltip:Show(); M.PositionTip(GameTooltip, b)
 end
 
 -- Gear upgrades in a zone tooltip (the quests the plan does there, plus possible boss drops)
@@ -506,9 +533,9 @@ function M.GearLines(c, qs)
   table.sort(gr.list, function(a, b) return (a.drop and 1 or 0) < (b.drop and 1 or 0) end)
   for i, it in ipairs(gr.list) do
     if i > 8 then GameTooltip:AddLine(fmt("  ...and %d more", #gr.list - 8), .7, .7, .7) break end
-    GameTooltip:AddLine(fmt("  %s  %s  %s", it.link, RS.Gear.FmtGain(it.gain), it.drop and ("(may drop from " .. it.src .. ")") or ("(" .. it.src .. ")")), .9, .9, .9)
+    GameTooltip:AddLine(fmt("  %s  %s  %s", it.link, RS.Gear.FmtGain(it.gain), it.drop and ("Potential drop: " .. it.src) or ("Quest: " .. it.src)), .9, .9, .9)
   end
-  GameTooltip:AddLine("Hold Alt to pin this and hover the items.", .5, .5, .5)
+  GameTooltip:AddLine("Hold Alt to pin this list, then move onto it to hover the items.", .5, .5, .5)
 end
 
 -- Alt: a pinned list of the zone's upgrades; hover an item for its real tooltip.
@@ -525,7 +552,9 @@ function M.Pin(id, qs)
     pin.title = pin:CreateFontString(nil, "OVERLAY", "GameFontNormal"); pin.title:SetPoint("TOPLEFT", 10, -8); skinFS(pin.title)
     pin.lines = {}
     pin:SetScript("OnUpdate", function(self)
-      if not self:IsMouseOver(8, -8, -8, 8) and not (GameTooltip:IsShown() and GameTooltip:IsMouseOver()) then
+      local av = self.avoid
+      local overAvoid = av and av.IsMouseOver and av:IsShown() and av:IsMouseOver()
+      if not self:IsMouseOver(8, -8, -8, 8) and not overAvoid and not (GameTooltip:IsShown() and GameTooltip:IsMouseOver()) then
         self.away = (self.away or 0) + 1
         if self.away > 20 then self:Hide() end                 -- moved off it: close
       else self.away = 0 end
@@ -540,21 +569,28 @@ function M.Pin(id, qs)
       l = CreateFrame("Button", nil, pin)
       l:SetHeight(16)
       l.t = l:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); l.t:SetPoint("LEFT"); skinFS(l.t)
-      l:SetScript("OnEnter", function(self) GameTooltip:SetOwner(self, "ANCHOR_RIGHT"); GameTooltip:SetHyperlink(self.link); GameTooltip:Show() end)
+      l:SetScript("OnEnter", function(self) GameTooltip:SetOwner(self, "ANCHOR_NONE"); GameTooltip:SetHyperlink(self.link); GameTooltip:Show(); M.PositionTip(GameTooltip, pin) end)
       l:SetScript("OnLeave", function() GameTooltip:Hide() end)
       l:SetScript("OnClick", function(self) if IsModifiedClick and IsModifiedClick("CHATLINK") and ChatEdit_InsertLink then ChatEdit_InsertLink(self.link) end end)
       pin.lines[i] = l
     end
     l.link = it.link
     l:ClearAllPoints(); l:SetPoint("TOPLEFT", 10, -26 - (i - 1) * 16)
-    l.t:SetText(fmt("%s  %s  %s", it.link, RS.Gear.FmtGain(it.gain), it.drop and ("(may drop from " .. it.src .. ")") or ("(" .. it.src .. ")")))
+    l.t:SetText(fmt("%s  %s  %s", it.link, RS.Gear.FmtGain(it.gain), it.drop and ("Potential drop: " .. it.src) or ("Quest: " .. it.src)))
     local sw = l.t:GetStringWidth() or 200
     l:SetWidth(math.max(sw, 50)); w = math.max(w, sw + 20)
     l:Show()
   end
   pin:SetSize(w, 34 + #gr.list * 16)
-  local x, y = GetCursorPosition(); local sc = UIParent:GetEffectiveScale()
-  pin:ClearAllPoints(); pin:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x / sc - 10, y / sc + 10)
+  local h = M.hovered
+  local avoid = (h and h.c and h.c.dungeon and M.dgFrame and M.dgFrame:IsShown() and M.dgFrame) or h
+  pin.avoid = avoid
+  if avoid and avoid.GetLeft then
+    M.PositionTip(pin, avoid)
+  else
+    local x, y = GetCursorPosition(); local sc = UIParent:GetEffectiveScale()
+    pin:ClearAllPoints(); pin:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x / sc - 10, y / sc + 10)
+  end
   pin.away = 0
   pin:Show()
 end
@@ -601,11 +637,11 @@ function M.TreeTip(b)
   local row = it.rowData
   M.hovered = b
   if IsAltKeyDown and IsAltKeyDown() and M.Pin then return M.Pin(it.id, row and row.o.qs) end
-  GameTooltip:SetOwner(b, "ANCHOR_LEFT")
+  GameTooltip:SetOwner(b, "ANCHOR_NONE")
   local c = RS.Planner.Chunk(it.id)
   GameTooltip:AddLine(c and (c.label or c.name) or it.name)
   if c and row then M.GearLines(c, row.o.qs) end
-  if c then GameTooltip:AddLine(fmt("Quests here are for about levels %d-%d", c.lo, c.hi), .7, .7, .7) end
+  if c then GameTooltip:AddLine(fmt("Quests here are for about levels %d-%d", math.min(c.lo, 60), math.min(c.hi, 60)), .7, .7, .7) end
   if row then
     local o = row.o
     GameTooltip:AddLine(fmt("%d quests, ~%d min here + ~%d min getting there", #o.qs, math.floor(o.secs / 60 + .5), math.floor(o.tr / 60 + .5)), 1, 1, 1)
@@ -617,7 +653,7 @@ function M.TreeTip(b)
   if it.pick then GameTooltip:AddLine("Your pick (locked). Click to undo it and go back to the suggestion.", .6, .8, 1, true)
   elseif it.sel then GameTooltip:AddLine("The suggestion (counting what it leads to next). Click another to pick it instead.", .6, .8, 1, true)
   else GameTooltip:AddLine(it.slot == 1 and "Click to switch to this now." or "Click to make this your next zone part (locked until you change it).", .6, .8, 1, true) end
-  GameTooltip:Show()
+  GameTooltip:Show(); M.PositionTip(GameTooltip, b)
 end
 
 ---------------------------------------------------------------------------
@@ -636,6 +672,15 @@ local function build()
   frame.title = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   frame.title:SetPoint("TOP", 0, -6); frame.title:SetText("RouteScout - your road to 60")
   tinsert(UISpecialFrames, "RouteScoutMapFrame")
+  do
+    local acc = 0
+    frame:HookScript("OnUpdate", function(_, e)
+      acc = acc + (e or 0)
+      if acc < .25 then return end
+      acc = 0
+      if RS.Planner and RS.Planner.Busy and RS.Planner.Busy() or RS.Path.deltaProg then pcall(M.UpdateStatus) end
+    end)
+  end
 
   scroll = CreateFrame("ScrollFrame", nil, frame)
   scroll:SetPoint("TOPLEFT", 12, -30)
@@ -645,16 +690,16 @@ local function build()
   scroll:SetScrollChild(content)
   scroll:EnableMouseWheel(true)
   local function clamp(v, max) return math.max(0, math.min(v, math.max(0, max))) end
-  -- wheel: up/down; Shift + wheel: sideways by level
+  -- wheel: sideways by level; Shift + wheel: up/down
   scroll:SetScript("OnMouseWheel", function(self, delta)
     if IsShiftKeyDown and IsShiftKeyDown() then
-      local v = clamp(self:GetHorizontalScroll() - delta * LV, content:GetWidth() - self:GetWidth())
-      self:SetHorizontalScroll(v)
-      if frame.hbar then frame.hbar:SetValue(v) end
-    else
       local v = clamp(self:GetVerticalScroll() - delta * 40, content:GetHeight() - self:GetHeight())
       self:SetVerticalScroll(v)
       if frame.vbar then frame.vbar:SetValue(v) end
+    else
+      local v = clamp(self:GetHorizontalScroll() - delta * LV, content:GetWidth() - self:GetWidth())
+      self:SetHorizontalScroll(v)
+      if frame.hbar then frame.hbar:SetValue(v) end
     end
   end)
   -- a sideways scroll bar under the map (drag it, or use the mouse wheel)
@@ -685,7 +730,7 @@ local function build()
   qb:SetSize(16, 16); qb:SetPoint("TOPLEFT", 10, -6)
   local qt = qb:CreateFontString(nil, "OVERLAY", "GameFontNormal"); qt:SetPoint("CENTER"); qt:SetText("?")
   qb:SetScript("OnEnter", function(self) GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT"); GameTooltip:AddLine("Scrolling the map", 1, 1, 1)
-    GameTooltip:AddLine("Mouse wheel: up/down. Shift + wheel: sideways, one level at a time. Or drag the scroll bars.", .9, .9, .9, true); GameTooltip:Show() end)
+    GameTooltip:AddLine("Mouse wheel: sideways, one level at a time. Shift + wheel: up/down. Or drag the scroll bars.", .9, .9, .9, true); GameTooltip:Show() end)
   qb:SetScript("OnLeave", function() GameTooltip:Hide() end)
   frame.help = qb
   local bg = content:CreateTexture(nil, "BACKGROUND"); bg:SetAllPoints(); bg:SetColorTexture(.07, .14, .16, 1)
@@ -732,7 +777,7 @@ local function build()
     GameTooltip:AddLine("Stay at or below my level", 1, 1, 1)
     GameTooltip:AddLine("Favors zone parts whose quests and mobs are at or a little below your level, so you've out-leveled things before you do them. Fights are easier; leveling takes a bit longer.", .9, .9, .9, true)
     GameTooltip:AddLine("A good zone part isn't skipped over one quest that's a little above you.", .9, .9, .9, true)
-    GameTooltip:AddLine("Unchecked: the fastest route (quests up to ~2-3 levels above you).", .6, .8, 1, true)
+    GameTooltip:AddLine("Uncheck: the fastest route (quests up to ~2-3 levels above you, which may be a bit more difficult).", .6, .8, 1, true)
     GameTooltip:AddLine("Changing this replans your route.", 1, .82, 0, true)
     GameTooltip:Show()
   end
@@ -780,12 +825,12 @@ local function build()
     "When something changes the best route (a level-up, logging in...), RouteScout asks before switching your zone part. Check this to switch right away instead.",
     function() return RouteScoutDB.settings and RouteScoutDB.settings.autoSwitch end,
     function(v) RouteScoutDB.settings = RouteScoutDB.settings or {}; RouteScoutDB.settings.autoSwitch = v end)
-  option(162, "Fit a picked dungeon into my questing",
+  option(162, "Build my questing around my picked dungeons",
     "On: the run goes where your route passes closest to the dungeon, and its quests are picked up in the zones you're questing in anyway. Off: a trip just for its quests, then the run.",
     function() return not (RouteScoutDB.settings and RouteScoutDB.settings.dungeonFit == false) end,
     function(v) RouteScoutDB.settings = RouteScoutDB.settings or {}; RouteScoutDB.settings.dungeonFit = v and true or false end)
   option(118, "Suggest dungeons when they're worth it",
-    "Dungeons are priced like zones: ~90 min a run (incl. finding a group) plus getting and handing in their quests. They go in your plan when they beat questing.",
+    "Dungeons are priced like zones: ~90 min a run (incl. finding a group) plus getting and handing in their quests. They go in your plan when they beat questing. Off: no suggested dungeons, but dungeons you check in the Dungeons list still go in.",
     function() return RS.Planner.Dungeons() ~= "never" end, function(v) RS.Planner.SetDungeons(v and "suggest" or "never") end)
   option(96, "Include quests that need bought items",
     "Some quests need crafted goods (bars, cloth, potions...). The plan counts them and the guide reminds you at auction house towns and mailboxes (a bank alt can send them).",
@@ -873,7 +918,34 @@ end
 function M.ComputeComfort()
   local s = RS.Path.lastState
   if not s then return end
-  RS.Planner.Run(function() return RS.Planner.ComfortTotals(s) end, function(t) M.comfortTotals = t; M.DrawSide() end)
+  if M.comfortJob then M.comfortJob.cancel = true end      -- an older estimate: drop it
+  local job
+  job = RS.Planner.Run(function() return RS.Planner.ComfortTotals(s) end, function(t)
+    if M.comfortJob ~= job then return end
+    M.comfortJob = nil
+    M.comfortTotals = t; M.DrawSide()
+  end, "comfort")
+  M.comfortJob = job
+  if M.DrawSide then pcall(M.DrawSide) end
+end
+
+-- The line under the total: what the planner is busy with right now (it keeps working in the
+-- background after the plan itself is done).
+function M.UpdateStatus()
+  if not (side and side.sub) then return end
+  local total = RS.Path.Total()
+  local credit = total and RS.Path.RestedCredit and RS.Path.RestedCredit() or 0
+  local prog = RS.Path.deltaProg
+  local text
+  if RS.Path.Busy() then text = "|cffffd100Planning...|r"
+  elseif prog then text = fmt("|cffffd100Working out dungeon costs... %d/%d|r", prog[1], prog[2])
+  elseif M.comfortJob then text = "|cffffd100Updating time estimates...|r"
+  elseif RS.Path.deltaBusy then text = "|cffffd100Working out dungeon costs...|r"
+  else text = credit >= 60 and fmt("Rough time to level 60 (rested XP saves ~%d min)", credit / 60 + .5) or "Rough time to level 60" end
+  side.sub:SetText(text)
+  if dgStatus then
+    if prog then dgStatus:SetText(fmt("|cffffd100Working out costs... %d/%d|r", prog[1], prog[2])) else dgStatus:SetText("") end
+  end
 end
 
 function M.Toggle(show)
@@ -909,7 +981,7 @@ local function dgTip(row)
   local dd = c.d
   M.hovered = row
   if IsAltKeyDown and IsAltKeyDown() and M.Pin then return M.Pin(c.id, dgQs(c)) end
-  GameTooltip:SetOwner(row, "ANCHOR_CURSOR")
+  GameTooltip:SetOwner(row, "ANCHOR_NONE")
   GameTooltip:AddLine(dd.name, 1, 1, 1)
   local st, top, bossL = RS.Planner.DungeonWindow(dd)
   if dd.boss then GameTooltip:AddLine(fmt("Final boss: %s, level %d%s", dd.boss.name, dd.boss.lvl, dd.boss.guess and " (best guess)" or ""), .8, .8, .8) end
@@ -952,7 +1024,7 @@ local function dgTip(row)
   if tier then
     GameTooltip:AddLine(done and fmt("Legacy: done for %s.", tier) or fmt("Legacy: still needed for %s (kill its final boss).", tier), 1, .82, 0, true)
   end
-  GameTooltip:Show()
+  GameTooltip:Show(); M.PositionTip(GameTooltip, dg or row)
 end
 
 function M.DrawDungeons()
@@ -1032,7 +1104,7 @@ function M.DrawDungeons()
         elseif inRoute then r.d:SetText("|cff40ff40suggested|r")
         elseif L > wtop and delta then r.d:SetText(fmt("|cff999999+%d min, no XP|r", math.floor(delta / 60 + .5)))
         elseif not inRange then r.d:SetText("")
-        elseif delta then r.d:SetText(delta <= 0 and fmt("|cff40ff40-%d min|r", math.floor(-delta / 60 + .5)) or fmt("|cff999999+%d min|r", math.floor(delta / 60 + .5)))
+        elseif delta then r.d:SetText(delta <= 0 and fmt("|cff40ff40saves %d min|r", math.floor(-delta / 60 + .5)) or fmt("|cff999999+%d min|r", math.floor(delta / 60 + .5)))
         else r.d:SetText("|cff666666...|r") end
         local qs = {}
         for _, q in ipairs(c.d.q) do qs[#qs + 1] = q.q end
@@ -1055,6 +1127,11 @@ function M.SyncBars()
   if frame.vbar then
     frame.vbar:SetMinMaxValues(0, math.max(1, mh))
     if (frame.vbar:GetValue() or 0) > mh then frame.vbar:SetValue(mh) end
+    -- the thumb shows how much of the map fits: a short scroll gets a long thumb
+    local th = frame.vbar.GetThumbTexture and frame.vbar:GetThumbTexture()
+    local track = scroll:GetHeight() or 0
+    local ch = content:GetHeight() or 1
+    if th and track > 0 and ch > 0 then pcall(th.SetHeight, th, math.max(24, math.floor(track * math.min(1, track / ch)))) end
     if mh <= 0 then frame.vbar:Hide() else frame.vbar:Show() end
   end
 end
@@ -1067,10 +1144,13 @@ local function placeDungeons()
   local right = frame:GetRight() or 0
   local screen = UIParent:GetRight() or (UIParent:GetWidth() or 0)
   local s1, s2 = frame:GetEffectiveScale() or 1, UIParent:GetEffectiveScale() or 1
+  local fh = frame:GetHeight() or 560
   if (right * s1 + (DG_W + 4) * s1) > screen * s2 then
-    dg:SetPoint("TOPRIGHT", side, "TOPLEFT", -20, 2)
+    dg:SetPoint("TOPRIGHT", side, "TOPLEFT", -20, 2)     -- inside the window, a little shorter
+    dg:SetHeight(math.max(300, fh - 50))
   else
-    dg:SetPoint("TOPLEFT", frame, "TOPRIGHT", 2, 0)
+    dg:SetPoint("TOPLEFT", frame, "TOPRIGHT", 2, 0)       -- beside it, same height
+    dg:SetHeight(fh)
   end
 end
 M.PlaceDungeons = placeDungeons
@@ -1090,12 +1170,25 @@ function M.ToggleDungeons()
     up:SetChecked(RouteScoutDB.settings and RouteScoutDB.settings.dgUpgrades)
     up:SetScript("OnClick", function(self) RouteScoutDB.settings = RouteScoutDB.settings or {}; RouteScoutDB.settings.dgUpgrades = self:GetChecked() and true or false; RS.Path.reason = "setting"; replan() end)
     up:SetScript("OnEnter", function(self) GameTooltip:SetOwner(self, "ANCHOR_TOP"); GameTooltip:AddLine("Dungeon quests with gear upgrades", 1, 1, 1)
-      GameTooltip:AddLine("A dungeon quest normally goes in only if its XP pays for the trip to pick it up. With this on, a quest whose reward is a good upgrade for you goes in too.", .9, .9, .9, true); GameTooltip:Show() end)
+      GameTooltip:AddLine("A dungeon quest normally goes in only if its XP pays for the trip to pick it up. With this on, a quest whose reward is a good upgrade for you goes in too.", .9, .9, .9, true)
+      GameTooltip:AddLine("Changing this replans your route.", 1, .82, 0, true); GameTooltip:Show() end)
     up:SetScript("OnLeave", function() GameTooltip:Hide() end)
     local help = dg:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall"); help:SetPoint("TOPLEFT", 12, -52); help:SetWidth(DG_W - 24); help:SetJustifyH("LEFT")
     help:SetText("Check a dungeon to add it to your plan (your pick). Suggested: the plan added it because it saves time. |cffffd100L|r: still needed for a Legacy challenge.")
     local sf = CreateFrame("ScrollFrame", nil, dg, "UIPanelScrollFrameTemplate")
-    sf:SetPoint("TOPLEFT", 8, -80); sf:SetPoint("BOTTOMRIGHT", -28, 8)
+    sf:SetPoint("TOPLEFT", 8, -80); sf:SetPoint("BOTTOMRIGHT", -28, 34)
+    -- bottom row: clear all checks, and what's still being worked out
+    local clr = CreateFrame("Button", nil, dg, "UIPanelButtonTemplate")
+    clr:SetSize(100, 22); clr:SetPoint("BOTTOMLEFT", 10, 8); clr:SetText("Clear picks")
+    clr:SetScript("OnClick", function()
+      local any = false
+      for id in pairs(RS.Path.Wants()) do RS.Path.SetWant(id, false); any = true end
+      if any then replan() end
+    end)
+    clr:SetScript("OnEnter", function(self) GameTooltip:SetOwner(self, "ANCHOR_TOP"); GameTooltip:AddLine("Clear picks", 1, 1, 1)
+      GameTooltip:AddLine("Uncheck every dungeon you picked. Changing this replans your route.", .9, .9, .9, true); GameTooltip:Show() end)
+    clr:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    dgStatus = dg:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); dgStatus:SetPoint("LEFT", clr, "RIGHT", 10, 0)
     local c2 = CreateFrame("Frame", nil, sf); c2:SetSize(DG_W - 40, 800); sf:SetScrollChild(c2)
     dg.content = c2
     if sty then sty.ApplyModern(dg) end

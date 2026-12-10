@@ -20,15 +20,23 @@ local COMF = "medium"
 -- A background run (the time each setting costs) uses its own setting, never yours.
 local CO_COMF = setmetatable({}, { __mode = "k" })
 local function curComf() local co = coroutine.running(); return (co and CO_COMF[co]) or COMF end
+-- Checked dungeons, per job: a background "what if" run sets its own set without touching the
+-- real one that other jobs read at the same time.
+local CO_WANT = setmetatable({}, { __mode = "k" })
+function P.Want() local co = coroutine.running(); return (co and CO_WANT[co]) or P.want end
+function P.SetJobWant(w) local co = coroutine.running(); if co then CO_WANT[co] = w end end
 local START_ZONES = { [85] = true, [14] = true, [215] = true, [12] = true, [1] = true, [141] = true }
 local HOME = 85
 local TIE = 10                            -- minutes: closer than this is within the search's wobble
 
 -- The planner can run long: it yields here so the game keeps drawing (see P.Run).
-local budgetStart
+-- All planner jobs share one time budget per frame (so several background jobs can't stack up
+-- and make the game stutter); each resume gets what's left of this frame's budget.
+local budgetStart, slice = nil, 12
+local FRAME_MS = 10
 local function maybeYield()
   local co, ismain = coroutine.running()
-  if co and not ismain and debugprofilestop and budgetStart and debugprofilestop() - budgetStart > 12 then
+  if co and not ismain and debugprofilestop and budgetStart and debugprofilestop() - budgetStart > slice then
     coroutine.yield()
     budgetStart = debugprofilestop()
   end
@@ -356,7 +364,7 @@ local function soloSecs(over) return over >= 10 and 25 * 60 or (over >= 5 and 40
 
 local function dungeonOffer(dc, s)
   local d = dc.d
-  local wanted = P.want and P.want[dc.id]
+  local wanted = P.Want() and P.Want()[dc.id]
   for _, p in ipairs(s.path or {}) do if p.id == dc.id then return nil end end   -- once per plan
   local start, top, bossL = P.DungeonWindow(d)
   if wanted and s.L > top then
@@ -947,7 +955,7 @@ end
 function P.Plan(s, picks, prev)
   P.notWorth = {}
   P.chainBonus = nil
-  for id in pairs(P.want or {}) do
+  for id in pairs(P.Want() or {}) do
     local dc = CHBYID[id]
     if dc and dc.d then
       for _, q in ipairs(dc.d.q) do
@@ -1042,6 +1050,7 @@ function P.WhyNot(res, id)
   if not s or not c or c.dungeon then return nil end
   local L = math.floor(s.L)
   if c.hi < s.L - 5 then return "Too low for you now: quests here would be grey or nearly." end
+  if c.lo > 60 then return "These quests are above level 60." end
   if c.lo > s.L + 3 then return string.format("Opens up around level %d.", c.lo - 1) end
   local ok, secs, xp, qs = pcall(function()
     s.xbar = grindRate(s.L) * 1.1
@@ -1139,21 +1148,39 @@ function P.ComfortTotals(s)
 end
 
 -- Run fn in a coroutine across frames; cb(result) when finished.
-function P.Run(fn, cb)
+P.jobs = {}                                  -- running jobs: handle -> label
+function P.Busy(label)
+  for _, l in pairs(P.jobs) do if not label or l == label then return true end end
+  return false
+end
+
+-- Returns a handle; handle.cancel = true stops the job before its next slice (cb is not called).
+function P.Run(fn, cb, label)
   if DUNG == "never" and RouteScoutDB and RouteScoutDB.settings and RouteScoutDB.settings.dungeons ~= "never" then DUNG = "suggest" end
   local co = coroutine.create(fn)
+  local h = {}
+  P.jobs[h] = label or "plan"
   local function tick()
+    if h.cancel then P.jobs[h] = nil; return end
+    -- jobs split one frame's budget: with three jobs running, each gets a third
+    local n = 0
+    for _ in pairs(P.jobs) do n = n + 1 end
     budgetStart = debugprofilestop and debugprofilestop()
+    slice = math.max(2, FRAME_MS / math.max(1, n))
     local ok, res = coroutine.resume(co)
     if not ok then
+      P.jobs[h] = nil
       if RS.RecordError then RS.RecordError("planner", res) end
       if cb then cb(nil, res) end
       return
     end
-    if coroutine.status(co) == "dead" then if cb then cb(res) end
+    if coroutine.status(co) == "dead" then
+      P.jobs[h] = nil
+      if cb and not h.cancel then cb(res) end
     else C_Timer.After(0, tick) end
   end
   tick()
+  return h
 end
 
 -- How to get from section end `posKey` to section c at level L with flight paths fps:

@@ -189,6 +189,21 @@ local READERS = {
       local ok, n, _, _, _, r, m = call("talentinfo", GetTalentInfo, tab, i)
       if ok then return n, r, m end
     end },
+  -- Forever: C_SpecializationInfo.GetTalentInfo wants a grid position (query.tier = row,
+  -- query.column) in a tree; read = (tab, i) with i = (row - 1) * 4 + column.
+  { name = "C_SpecializationInfo.GetTalentInfo (row/column)", grid = true,
+    ok = function() return type(getpath("C_SpecializationInfo.GetTalentInfo")) == "function" end,
+    read = function(tab, i)
+      local tier, column = math.floor((i - 1) / 4) + 1, (i - 1) % 4 + 1
+      local f = C_SpecializationInfo.GetTalentInfo
+      local ok, a, b, c, d, e, g = pcall(f, { specializationIndex = tab, tier = tier, column = column, groupIndex = 1, isInspect = false, isPet = false })
+      if not ok then rec("grid-talentinfo", a); return end
+      if type(a) == "table" then
+        T.gridFields = T.gridFields or short(a)
+        return a.name, a.rank or a.currentRank or (a.selected and 1) or 0, a.maxRank or a.maxRanks, a.spellID or a.spellId
+      end
+      return a, e, g
+    end },
   { name = "C_SpecializationInfo.GetTalentInfo", ok = function() return type(getpath("C_SpecializationInfo.GetTalentInfo")) == "function" end,
     read = function(tab, i)
       local f = C_SpecializationInfo.GetTalentInfo
@@ -202,13 +217,26 @@ local READERS = {
 }
 
 function T.Read()
-  T.problems = nil
+  T.problems, T.gridFields = nil, nil
   local res = { talents = {}, skipped = {}, effects = {}, method = nil }
   local reader
+  local okReaders = {}
   for _, r in ipairs(READERS) do
     local ok, yes = pcall(r.ok)
-    if ok and yes then reader = r break end
+    if ok and yes then okReaders[#okReaders + 1] = r end
   end
+  -- several styles may exist: use the first that actually returns a talent name
+  for _, r in ipairs(okReaders) do
+    for tab = 1, 3 do
+      for i = 1, (r.grid and 28 or 20) do
+        local okR, name = pcall(r.read, tab, i)
+        if okR and str(name) then reader = r break end
+      end
+      if reader then break end
+    end
+    if reader then break end
+  end
+  reader = reader or okReaders[1]
   local samples = {}
   if not reader then
     rec("api", "no talent call found on this client (see probe.talents in the saved file)")
@@ -228,6 +256,7 @@ function T.Read()
       nT = okN and num(n) or nil
     end
     local misses = 0
+    if reader.grid then nT = 7 * 4 end
     for i = 1, nT or 40 do
       local okR, name, rank, maxRank, spellID = pcall(reader.read, tab, i)
       if not okR then rec("reader", name); name = nil end
@@ -241,7 +270,8 @@ function T.Read()
         misses = 0
         if rank and rank > 0 then
           local entry = { name = name, rank = rank, max = maxRank or rank, fx = {} }
-          local lines, how = tipLines(tab, i)
+          local lines, how
+          if not reader.grid then lines, how = tipLines(tab, i) end
           local text
           if lines then text = currentText(lines)
           elseif spellID and C_Spell and C_Spell.GetSpellDescription then
@@ -268,6 +298,7 @@ function T.Read()
       end
     end
   end
+  if T.gridFields then samples[#samples + 1] = "fields: " .. T.gridFields end
   probe(samples)
   T.last = res
   return res
@@ -323,6 +354,7 @@ function T.Report(say)
     if #(res.skipped or {}) > 0 then say("Talents not affecting gear (or not understood): " .. table.concat(res.skipped, ", ")) end
   end
   if T.problems and #T.problems > 0 then say("Talent reading problems: " .. table.concat(T.problems, " | ")) end
+  if T.gridFields and nT == 0 then say("Talent call returned: " .. T.gridFields) end
 end
 
 local f = CreateFrame and CreateFrame("Frame")
