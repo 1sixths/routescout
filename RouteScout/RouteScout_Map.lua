@@ -470,7 +470,12 @@ function M.Tip(b)
       mine.sg.L0, mine.sg.L1, mine.sg.n, math.floor((mine.sg.min or 0) + .5)), 1, 1, 1, true)
     stretchLines(mine.sg)
   else
-    GameTooltip:AddLine("Nothing worth doing here at your level right now.", .7, .7, .7)
+    local why
+    if RS.Planner.WhyNot then
+      local ok, w = pcall(RS.Planner.WhyNot, res, b.id)
+      if ok then why = w elseif RS.RecordError then RS.RecordError("map-whynot", w) end
+    end
+    GameTooltip:AddLine(why or "Nothing worth doing here at your level right now.", .7, .7, .7, true)
   end
   if not row then
     if mine then

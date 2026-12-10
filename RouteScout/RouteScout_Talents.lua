@@ -142,43 +142,133 @@ local OVERRIDE = {
 
 ---------------------------------------------------------------------------
 
+-- Which talent calls this client has. Classic has GetTalentInfo(tab, i); newer clients moved it to
+-- C_SpecializationInfo.GetTalentInfo({ specializationIndex, talentIndex }). Each candidate is tried
+-- and the result is recorded in RouteScoutDB.probe.talents, so a client with neither shows what it has.
+local function getpath(path)
+  local t = _G
+  for part in path:gmatch("[^%.]+") do
+    if type(t) ~= "table" then return nil end
+    t = t[part]
+  end
+  return t
+end
+local PROBE_NAMES = { "GetNumTalentTabs", "GetTalentInfo", "GetNumTalents", "GetTalentTabInfo",
+  "C_SpecializationInfo", "C_SpecializationInfo.GetTalentInfo", "C_SpecializationInfo.GetNumSpecializationsForClassID",
+  "C_SpecializationInfo.GetSpecializationInfo", "GetNumSpecializations", "C_Talent", "C_ClassTalents",
+  "C_ClassTalents.GetActiveConfigID", "C_Traits", "C_Traits.GetConfigInfo", "C_TooltipInfo.GetTalent",
+  "C_Spell.GetSpellDescription" }
+
+local function short(v)
+  if plain(v) == nil and v ~= nil then return "<secret>" end
+  if type(v) == "table" then
+    local parts = {}
+    for k, x in pairs(v) do
+      if #parts >= 12 then break end
+      parts[#parts + 1] = tostring(k) .. "=" .. (type(x) == "table" and "{}" or tostring(plain(x)))
+    end
+    return "{" .. table.concat(parts, ",") .. "}"
+  end
+  return tostring(v)
+end
+
+local function probe(samples)
+  local out = { date = date and date("%Y-%m-%d %H:%M:%S") or "?", has = {}, samples = samples or {} }
+  for _, n in ipairs(PROBE_NAMES) do out.has[n] = type(getpath(n)) end
+  if _G.RouteScoutDB then
+    _G.RouteScoutDB.probe = _G.RouteScoutDB.probe or {}
+    _G.RouteScoutDB.probe.talents = out
+  end
+  return out
+end
+
+-- One reader per API style: returns name, rank, maxRank, spellID (any may be nil)
+local READERS = {
+  { name = "GetTalentInfo", ok = function() return type(GetTalentInfo) == "function" end,
+    read = function(tab, i)
+      local ok, n, _, _, _, r, m = call("talentinfo", GetTalentInfo, tab, i)
+      if ok then return n, r, m end
+    end },
+  { name = "C_SpecializationInfo.GetTalentInfo", ok = function() return type(getpath("C_SpecializationInfo.GetTalentInfo")) == "function" end,
+    read = function(tab, i)
+      local f = C_SpecializationInfo.GetTalentInfo
+      local ok, a, b, c, d, e, g = call("spec-talentinfo", f, { specializationIndex = tab, talentIndex = i, isInspect = false, isPet = false })
+      if not ok then return end
+      if type(a) == "table" then
+        return a.name, a.rank or a.currentRank, a.maxRank, a.spellID or a.spellId
+      end
+      return a, e, g
+    end },
+}
+
 function T.Read()
   T.problems = nil
   local res = { talents = {}, skipped = {}, effects = {}, method = nil }
-  if type(GetNumTalentTabs) ~= "function" or type(GetTalentInfo) ~= "function" then
-    rec("api", "GetNumTalentTabs/GetTalentInfo not available")
-    T.last = res; return res
+  local reader
+  for _, r in ipairs(READERS) do
+    local ok, yes = pcall(r.ok)
+    if ok and yes then reader = r break end
   end
-  local ok, nTabs = call("tabs", GetNumTalentTabs)
-  nTabs = ok and num(nTabs) or 0
-  if nTabs == 0 then rec("tabs", "no talent tabs reported") end
+  local samples = {}
+  if not reader then
+    rec("api", "no talent call found on this client (see probe.talents in the saved file)")
+    probe(samples); T.last = res; return res
+  end
+  res.api = reader.name
+  -- tabs: the classic count if there is one, else the usual three
+  local nTabs = 3
+  if type(GetNumTalentTabs) == "function" then
+    local ok, n = call("tabs", GetNumTalentTabs)
+    if ok and num(n) and num(n) > 0 then nTabs = num(n) end
+  end
   for tab = 1, nTabs do
-    local okN, n = call("numtalents", GetNumTalents, tab)
-    for i = 1, (okN and num(n) or 0) do
-      local okI, name, _, _, _, rank, maxRank = call("talentinfo", GetTalentInfo, tab, i)
-      if okI and (name ~= nil and str(name) == nil) then rec("talentinfo", "talent name hidden (secret) for " .. tab .. "/" .. i) end
-      name, rank, maxRank = str(name), num(rank), num(maxRank)
-      if okI and name and rank and rank > 0 then
-        local entry = { name = name, rank = rank, max = maxRank or rank, fx = {} }
-        local lines, how = tipLines(tab, i)
-        if lines then
-          res.method = res.method or how
-          local okP, fx = call("parse", parse, currentText(lines))
-          if okP and fx then entry.fx = fx end
-        else
-          entry.why = how
+    local nT
+    if type(GetNumTalents) == "function" then
+      local okN, n = call("numtalents", GetNumTalents, tab)
+      nT = okN and num(n) or nil
+    end
+    local misses = 0
+    for i = 1, nT or 40 do
+      local okR, name, rank, maxRank, spellID = pcall(reader.read, tab, i)
+      if not okR then rec("reader", name); name = nil end
+      if #samples < 3 and tab == 1 then samples[#samples + 1] = short(name) .. " r" .. short(rank) .. "/" .. short(maxRank) end
+      if name ~= nil and str(name) == nil then rec("talentinfo", "talent name hidden (secret) for " .. tab .. "/" .. i) end
+      name, rank, maxRank, spellID = str(name), num(rank), num(maxRank), num(spellID)
+      if not name then
+        misses = misses + 1
+        if not nT and misses >= 3 then break end
+      else
+        misses = 0
+        if rank and rank > 0 then
+          local entry = { name = name, rank = rank, max = maxRank or rank, fx = {} }
+          local lines, how = tipLines(tab, i)
+          local text
+          if lines then text = currentText(lines)
+          elseif spellID and C_Spell and C_Spell.GetSpellDescription then
+            local okD, d = call("spelldesc", C_Spell.GetSpellDescription, spellID)
+            text = okD and str(d) or nil
+            if text then how = "spell description" end
+          end
+          if text then
+            res.method = res.method or how
+            local okP, fx = call("parse", parse, text)
+            if okP and fx then entry.fx = fx end
+          else
+            entry.why = how or "no text"
+          end
+          local ov = OVERRIDE[name]
+          if ov and #entry.fx == 0 then
+            local scale = entry.rank / math.max(entry.max, 1)
+            for _, e in ipairs(ov) do entry.fx[#entry.fx + 1] = { kind = e.kind, key = e.key, pct = e.pct * scale, override = true } end
+          end
+          res.talents[#res.talents + 1] = entry
+          if #entry.fx == 0 then res.skipped[#res.skipped + 1] = name .. (entry.why and (" (" .. entry.why .. ")") or "") end
+          for _, e in ipairs(entry.fx) do res.effects[#res.effects + 1] = e end
         end
-        local ov = OVERRIDE[name]
-        if ov and #entry.fx == 0 then
-          local scale = entry.rank / math.max(entry.max, 1)
-          for _, e in ipairs(ov) do entry.fx[#entry.fx + 1] = { kind = e.kind, key = e.key, pct = e.pct * scale, override = true } end
-        end
-        res.talents[#res.talents + 1] = entry
-        if #entry.fx == 0 then res.skipped[#res.skipped + 1] = name .. (entry.why and (" (" .. entry.why .. ")") or "") end
-        for _, e in ipairs(entry.fx) do res.effects[#res.effects + 1] = e end
       end
     end
   end
+  probe(samples)
   T.last = res
   return res
 end
@@ -215,7 +305,11 @@ function T.Report(say)
   local res = T.last or (pcall(T.Read) and T.last) or {}
   local nT = #(res.talents or {})
   if nT == 0 then
-    say("Talents: none read.")
+    local p = _G.RouteScoutDB and _G.RouteScoutDB.probe and _G.RouteScoutDB.probe.talents
+    local have = {}
+    if p then for k, v in pairs(p.has or {}) do if v ~= "nil" then have[#have + 1] = k end end end
+    table.sort(have)
+    say("Talents: none read" .. (res.api and (" (using " .. res.api .. ")") or "") .. ". Talent-related calls this client has: " .. (#have > 0 and table.concat(have, ", ") or "none") .. ".")
   else
     local used = {}
     for _, e in ipairs(res.talents) do
@@ -225,7 +319,7 @@ function T.Report(say)
         used[#used + 1] = string.format("%s %d/%d (%s)", e.name, e.rank, e.max, table.concat(parts, ", "))
       end
     end
-    say(string.format("Talents read: %d with points (via %s). Used for gear: %s.", nT, res.method or "?", #used > 0 and table.concat(used, "; ") or "none"))
+    say(string.format("Talents read: %d with points (%s, text via %s). Used for gear: %s.", nT, res.api or "?", res.method or "?", #used > 0 and table.concat(used, "; ") or "none"))
     if #(res.skipped or {}) > 0 then say("Talents not affecting gear (or not understood): " .. table.concat(res.skipped, ", ")) end
   end
   if T.problems and #T.problems > 0 then say("Talent reading problems: " .. table.concat(T.problems, " | ")) end

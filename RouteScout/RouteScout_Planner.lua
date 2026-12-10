@@ -999,6 +999,50 @@ function P.Plan(s, picks, prev)
   return { best = cur, from = from, picked = picked, rows = nowRows, rows2 = nextRows, start = s, root = s, planned = planned }
 end
 
+-- Why a section isn't among your choices right now (map tooltip). Never errors: on any failure it
+-- returns nil and the map falls back to its plain line.
+function P.WhyNot(res, id)
+  local s = res and res.start
+  local c = id and CHBYID[id]
+  if not s or not c or c.dungeon then return nil end
+  local L = math.floor(s.L)
+  if c.hi < s.L - 5 then return "Too low for you now: quests here would be grey or nearly." end
+  if c.lo > s.L + 3 then return string.format("Opens up around level %d.", c.lo - 1) end
+  local ok, secs, xp, qs = pcall(function()
+    s.xbar = grindRate(s.L) * 1.1
+    local a, b, q = offer(c, s, 1)
+    s.xbar = nil
+    return a, b, q
+  end)
+  s.xbar = nil
+  if not ok then
+    if RS.RecordError then RS.RecordError("whynot", secs) end
+    return nil
+  end
+  local n = qs and #qs or 0
+  local have = {}
+  for _, q in ipairs(qs or {}) do have[q] = true end
+  local C = COMFORTS[curComf()] or COMFORTS.medium
+  local rem, nextL = 0, nil
+  for _, e in ipairs(c.q) do
+    local q, ql, req = e[1], e[2], e[3]
+    if not isDone(s, q) then
+      rem = rem + 1
+      if not have[q] then
+        local at = math.max(req - 1, ql - C.early - 3)
+        if at > L and (not nextL or at < nextL) then nextL = at end
+      end
+    end
+  end
+  if rem == 0 then return "You've done everything here." end
+  local more = nextL and string.format(" More open up around level %d.", nextL) or ""
+  if n == 0 then return "Nothing you can do here yet." .. more end
+  if n < PRM.MIN_Q then
+    return string.format("Only %d quest%s you can do here now: not worth the trip on its own.%s", n, n == 1 and "" or "s", more)
+  end
+  return string.format("%d quests you can do now, but your other choices give more XP per hour.%s", n, more)
+end
+
 -- (kept for the old map rows: now just the "What next?" list as one row of choices)
 function P.WhatNext(res) return res and res.rows or {} end
 

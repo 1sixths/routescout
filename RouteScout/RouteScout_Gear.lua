@@ -605,6 +605,15 @@ local function equippedScore(slot)
 end
 
 -- Is this item (link) an upgrade over what you wear? Returns gain (pivot points), fraction, slot.
+function G.CanDualWield()
+  if type(CanDualWield) == "function" then
+    local ok, v = pcall(CanDualWield)
+    if ok and type(v) == "boolean" then return v end
+  end
+  local _, c = UnitClass("player")
+  return c == "WARRIOR" or c == "ROGUE" or c == "HUNTER"
+end
+
 function G.Upgrade(link, atLevel)
   local _, _, _, _, reqL, _, _, _, equipLoc, _, _, class, sub = GetItemInfo(link)
   if not equipLoc or not SLOTS[equipLoc] then return nil end
@@ -612,10 +621,18 @@ function G.Upgrade(link, atLevel)
   local s = G.Score(link)
   if not s then return nil end
   local cur, slot
+  -- What's in your off hand now: a shield/held item means you play with one, so two-handers aren't
+  -- suggested; one-handers go against the main hand only unless you can dual-wield.
+  local oh = GetInventoryItemLink("player", 17)
+  local ohLoc = oh and select(9, GetItemInfo(oh))
+  local offhandItem = ohLoc == "INVTYPE_SHIELD" or ohLoc == "INVTYPE_HOLDABLE"
   if equipLoc == "INVTYPE_2HWEAPON" then
+    if offhandItem then return nil end
     cur = equippedScore(16) + equippedScore(17); slot = 16
   else
-    for _, sl in ipairs(SLOTS[equipLoc]) do
+    local slots = SLOTS[equipLoc]
+    if equipLoc == "INVTYPE_WEAPON" and (not G.CanDualWield() or offhandItem) then slots = { 16 } end
+    for _, sl in ipairs(slots) do
       local v = equippedScore(sl)
       if not cur or v < cur then cur, slot = v, sl end         -- compare to your weaker ring/trinket/hand
     end
