@@ -1,0 +1,6 @@
+{
+ "_note": "Impassable terrain, in map percent per uiMap. Each entry: a polyline that routes can't cross. Source says where it came from.",
+ "2548": [
+  {"line": [[70.0, 43.5], [85.5, 43.5]], "source": "Sam, 2026-12-04: mountains between the north shore and Powderfuse Port; both logged trips went around (west via Rog'mar, east via the coast)"}
+ ]
+}

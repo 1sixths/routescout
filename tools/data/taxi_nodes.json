@@ -1,0 +1,80 @@
+{
+"17": {
+"name": "Hammerfall, Arathi",
+"map": 1463,
+"x": 0.61540073156357,
+"y": 0.30890899896622
+},
+"18": {
+"name": "Booty Bay, Stranglethorn",
+"map": 1463,
+"x": 0.43159055709839,
+"y": 0.9295449256897
+},
+"3203": {
+"name": "Rog'mar, Riverglades",
+"map": 1463,
+"x": 0.67440289258957,
+"y": 0.63039594888687
+},
+"68": {
+"name": "Light's Hope Chapel, Eastern Plaguelands",
+"map": 1463,
+"x": 0.69752216339111,
+"y": 0.16009497642517
+},
+"21": {
+"name": "Kargath, Badlands",
+"map": 1463,
+"x": 0.55498695373535,
+"y": 0.57122492790222
+},
+"70": {
+"name": "Flame Crest, Burning Steppes",
+"map": 1463,
+"x": 0.55533051490784,
+"y": 0.61114048957825
+},
+"56": {
+"name": "Stonard, Swamp of Sorrows",
+"map": 1463,
+"x": 0.60541588068008,
+"y": 0.74661511182785
+},
+"20": {
+"name": "Grom'gol, Stranglethorn",
+"map": 1463,
+"x": 0.44825941324234,
+"y": 0.83640778064728
+},
+"10": {
+"name": "The Sepulcher, Silverpine Forest",
+"map": 1463,
+"x": 0.38447540998459,
+"y": 0.24490255117416
+},
+"11": {
+"name": "Undercity, Tirisfal",
+"map": 1463,
+"x": 0.44267696142197,
+"y": 0.19490665197372
+},
+"76": {
+"name": "Revantusk Village, The Hinterlands",
+"map": 1463,
+"x": 0.67153739929199,
+"y": 0.2960159778595
+},
+"13": {
+"name": "Tarren Mill, Hillsbrad",
+"map": 1463,
+"x": 0.49442172050476,
+"y": 0.26687431335449
+},
+"75": {
+"name": "Thorium Point, Searing Gorge",
+"map": 1463,
+"x": 0.50543880462646,
+"y": 0.5675978064537
+}
+}

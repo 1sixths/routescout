@@ -1,0 +1,4394 @@
+{
+"Uldaman": {
+"name": "Uldaman",
+"entrance": [
+1418,
+44.6,
+12.1
+],
+"lo": 40,
+"hi": 43,
+"quests": [
+{
+"q": 17,
+"name": "Uldaman Reagent Run",
+"level": 42,
+"req": 38,
+"xp": null,
+"pick": [
+1432,
+37.1,
+49.4
+],
+"turn": [
+1432,
+37.1,
+49.4
+],
+"inside": false,
+"pre": [
+2500
+],
+"preg": []
+},
+{
+"q": 704,
+"name": "Agmond's Fate",
+"level": 38,
+"req": 30,
+"xp": null,
+"pick": [
+1432,
+65.9,
+65.6
+],
+"turn": [
+1432,
+65.9,
+65.6
+],
+"inside": false,
+"pre": [
+739
+],
+"preg": []
+},
+{
+"q": 709,
+"name": "Solution to Doom",
+"level": 40,
+"req": 30,
+"xp": null,
+"pick": [
+1418,
+51.2,
+76.8
+],
+"turn": [
+1418,
+51.2,
+76.8
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 721,
+"name": "A Sign of Hope",
+"level": 35,
+"req": 35,
+"xp": null,
+"pick": [
+1418,
+53.4,
+43.4
+],
+"turn": [
+1418,
+37.9,
+10.6
+],
+"inside": false,
+"pre": [
+720
+],
+"preg": []
+},
+{
+"q": 722,
+"name": "Amulet of Secrets",
+"level": 40,
+"req": 35,
+"xp": null,
+"pick": [
+1418,
+37.9,
+10.6
+],
+"turn": [
+1418,
+37.9,
+10.6
+],
+"inside": false,
+"pre": [
+721
+],
+"preg": []
+},
+{
+"q": 1139,
+"name": "The Lost Tablets of Will",
+"level": 45,
+"req": 35,
+"xp": null,
+"pick": [
+1455,
+77.3,
+9.7
+],
+"turn": [
+1455,
+77.3,
+9.7
+],
+"inside": false,
+"pre": [
+762
+],
+"preg": []
+},
+{
+"q": 1360,
+"name": "Reclaimed Treasures",
+"level": 43,
+"req": 33,
+"xp": null,
+"pick": [
+1455,
+74.2,
+9.4
+],
+"turn": [
+1455,
+74.2,
+9.4
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 2198,
+"name": "The Shattered Necklace",
+"level": 41,
+"req": 37,
+"xp": null,
+"pick": null,
+"turn": [
+1455,
+36.4,
+3.6
+],
+"inside": true,
+"pre": [],
+"preg": []
+},
+{
+"q": 2199,
+"name": "Lore for a Price",
+"level": 41,
+"req": 37,
+"xp": null,
+"pick": [
+1455,
+36.4,
+3.6
+],
+"turn": [
+1455,
+36.4,
+3.6
+],
+"inside": false,
+"pre": [
+2198
+],
+"preg": []
+},
+{
+"q": 2240,
+"name": "The Hidden Chamber",
+"level": 40,
+"req": 35,
+"xp": null,
+"pick": null,
+"turn": [
+1455,
+74.6,
+11.7
+],
+"inside": true,
+"pre": [],
+"preg": []
+},
+{
+"q": 2361,
+"name": "Restoring the Necklace",
+"level": 44,
+"req": 37,
+"xp": null,
+"pick": [
+1455,
+36.4,
+3.6
+],
+"turn": [
+1455,
+36.4,
+3.6
+],
+"inside": false,
+"pre": [
+2204
+],
+"preg": []
+},
+{
+"q": 2418,
+"name": "Power Stones",
+"level": 36,
+"req": 30,
+"xp": null,
+"pick": [
+1418,
+42.4,
+52.9
+],
+"turn": [
+1418,
+42.4,
+52.9
+],
+"inside": false,
+"pre": [],
+"preg": []
+}
+],
+"mlo": 35,
+"mhi": 46,
+"boss": {
+"id": 2748,
+"name": "Archaedas",
+"lvl": 47,
+"guess": false
+},
+"emax": 47
+},
+"The Deadmines": {
+"name": "The Deadmines",
+"entrance": [
+1436,
+42.5,
+71.7
+],
+"lo": 18,
+"hi": 22,
+"quests": [
+{
+"q": 166,
+"name": "The Defias Brotherhood",
+"level": 22,
+"req": 14,
+"xp": null,
+"pick": [
+1436,
+56.3,
+47.5
+],
+"turn": [
+1436,
+56.3,
+47.5
+],
+"inside": false,
+"pre": [
+155
+],
+"preg": []
+},
+{
+"q": 167,
+"name": "Oh Brother. . .",
+"level": 20,
+"req": 15,
+"xp": null,
+"pick": [
+1453,
+70.3,
+40.8
+],
+"turn": [
+1453,
+70.3,
+40.8
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 168,
+"name": "Collecting Memories",
+"level": 18,
+"req": 14,
+"xp": null,
+"pick": [
+1453,
+70.3,
+40.8
+],
+"turn": [
+1453,
+70.3,
+40.8
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 214,
+"name": "Red Silk Bandanas",
+"level": 17,
+"req": 14,
+"xp": null,
+"pick": [
+1436,
+56.7,
+47.4
+],
+"turn": [
+1436,
+56.7,
+47.4
+],
+"inside": false,
+"pre": [
+155
+],
+"preg": []
+},
+{
+"q": 373,
+"name": "The Unsent Letter",
+"level": 22,
+"req": 16,
+"xp": null,
+"pick": null,
+"turn": [
+1453,
+57.7,
+47.9
+],
+"inside": true,
+"pre": [],
+"preg": []
+},
+{
+"q": 2040,
+"name": "Underground Assault",
+"level": 20,
+"req": 15,
+"xp": null,
+"pick": [
+1453,
+62.6,
+34.1
+],
+"turn": [
+1453,
+62.6,
+34.1
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 92753,
+"name": "Destruction in Deadmines",
+"level": 18,
+"req": 9,
+"xp": null,
+"pick": [
+1436,
+52.5,
+53.0
+],
+"turn": [
+1436,
+38.7,
+83.7
+],
+"inside": false,
+"pre": [
+92752
+],
+"preg": []
+}
+],
+"mlo": 16,
+"mhi": 20,
+"boss": {
+"id": 639,
+"name": "Edwin VanCleef",
+"lvl": 21,
+"guess": false
+},
+"emax": 21
+},
+"The Stockade": {
+"name": "The Stockade",
+"entrance": [
+1453,
+52.41,
+70.01
+],
+"lo": 26,
+"hi": 27,
+"quests": [
+{
+"q": 377,
+"name": "Crime and Punishment",
+"level": 26,
+"req": 22,
+"xp": null,
+"pick": [
+1431,
+71.9,
+47.8
+],
+"turn": [
+1431,
+71.9,
+47.8
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 378,
+"name": "The Fury Runs Deep",
+"level": 27,
+"req": 22,
+"xp": null,
+"pick": [
+1437,
+49.7,
+18.2
+],
+"turn": [
+1437,
+49.7,
+18.2
+],
+"inside": false,
+"pre": [
+303
+],
+"preg": []
+},
+{
+"q": 386,
+"name": "What Comes Around...",
+"level": 25,
+"req": 22,
+"xp": null,
+"pick": [
+1433,
+21.2,
+46.6
+],
+"turn": [
+1433,
+21.2,
+46.6
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 387,
+"name": "Quell The Uprising",
+"level": 26,
+"req": 22,
+"xp": null,
+"pick": [
+1453,
+51.5,
+69.4
+],
+"turn": [
+1453,
+51.5,
+69.4
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 388,
+"name": "The Color of Blood",
+"level": 26,
+"req": 22,
+"xp": null,
+"pick": [
+1453,
+76.4,
+63.7
+],
+"turn": [
+1453,
+76.4,
+63.7
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 391,
+"name": "The Stockade Riots",
+"level": 29,
+"req": 16,
+"xp": null,
+"pick": [
+1453,
+51.5,
+69.4
+],
+"turn": [
+1453,
+51.5,
+69.4
+],
+"inside": false,
+"pre": [
+389
+],
+"preg": []
+}
+],
+"mlo": 23,
+"mhi": 29,
+"boss": {
+"id": 1716,
+"name": "Bazil Thredd",
+"lvl": 29,
+"guess": false
+},
+"emax": 29
+},
+"Wailing Caverns": {
+"name": "Wailing Caverns",
+"entrance": [
+1413,
+46.0,
+36.5
+],
+"lo": 18,
+"hi": 21,
+"quests": [
+{
+"q": 959,
+"name": "Trouble at the Docks",
+"level": 18,
+"req": 14,
+"xp": null,
+"pick": [
+1413,
+63.1,
+37.6
+],
+"turn": [
+1413,
+63.1,
+37.6
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 1486,
+"name": "Deviate Hides",
+"level": 17,
+"req": 13,
+"xp": null,
+"pick": [
+1413,
+46.0,
+35.7
+],
+"turn": [
+1413,
+46.0,
+35.7
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 1487,
+"name": "Deviate Eradication",
+"level": 21,
+"req": 15,
+"xp": null,
+"pick": [
+1413,
+46.0,
+35.7
+],
+"turn": [
+1413,
+46.0,
+35.7
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 1491,
+"name": "Smart Drinks",
+"level": 18,
+"req": 13,
+"xp": null,
+"pick": [
+1413,
+62.4,
+37.6
+],
+"turn": [
+1413,
+62.4,
+37.6
+],
+"inside": false,
+"pre": [
+865
+],
+"preg": []
+},
+{
+"q": 6981,
+"name": "The Glowing Shard",
+"level": 26,
+"req": 15,
+"xp": null,
+"pick": null,
+"turn": [
+1413,
+48.2,
+32.8
+],
+"inside": true,
+"pre": [],
+"preg": []
+}
+],
+"mlo": 18,
+"mhi": 21,
+"boss": {
+"id": 3654,
+"name": "Mutanus the Devourer",
+"lvl": 22,
+"guess": false
+},
+"emax": 22
+},
+"Blackfathom Deeps": {
+"name": "Blackfathom Deeps",
+"entrance": [
+1440,
+14.5,
+14.2
+],
+"lo": 24,
+"hi": 25,
+"quests": [
+{
+"q": 971,
+"name": "Knowledge in the Deeps",
+"level": 23,
+"req": 18,
+"xp": null,
+"pick": [
+1455,
+50.8,
+5.6
+],
+"turn": [
+1455,
+50.8,
+5.6
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 1199,
+"name": "Twilight Falls",
+"level": 25,
+"req": 20,
+"xp": null,
+"pick": [
+1457,
+55.2,
+24.0
+],
+"turn": [
+1457,
+55.2,
+24.0
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 1200,
+"name": "Blackfathom Villainy",
+"level": 27,
+"req": 18,
+"xp": null,
+"pick": null,
+"turn": [
+1457,
+56.2,
+24.4
+],
+"inside": true,
+"pre": [],
+"preg": []
+},
+{
+"q": 1275,
+"name": "Researching the Corruption",
+"level": 24,
+"req": 18,
+"xp": null,
+"pick": [
+1439,
+38.3,
+43.0
+],
+"turn": [
+1439,
+38.3,
+43.0
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 1740,
+"name": "The Orb of Soran'ruk",
+"level": 25,
+"req": 20,
+"xp": null,
+"pick": [
+1413,
+49.3,
+57.2
+],
+"turn": [
+1413,
+49.3,
+57.2
+],
+"inside": false,
+"pre": [],
+"preg": []
+}
+],
+"mlo": 22,
+"mhi": 27,
+"boss": {
+"id": 4829,
+"name": "Aku'mai",
+"lvl": 28,
+"guess": false
+},
+"emax": 28
+},
+"Scarlet Monastery": {
+"name": "Scarlet Monastery",
+"entrance": [
+1420,
+82.6,
+33.8
+],
+"lo": 38,
+"hi": 40,
+"quests": [
+{
+"q": 1050,
+"name": "Mythology of the Titans",
+"level": 38,
+"req": 28,
+"xp": null,
+"pick": [
+1455,
+75.0,
+12.5
+],
+"turn": [
+1455,
+75.0,
+12.5
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 1053,
+"name": "In the Name of the Light",
+"level": 40,
+"req": 34,
+"xp": null,
+"pick": [
+1424,
+51.5,
+58.4
+],
+"turn": [
+1424,
+51.5,
+58.4
+],
+"inside": false,
+"pre": [
+1052
+],
+"preg": []
+},
+{
+"q": 96800,
+"name": "Past Due",
+"level": 38,
+"req": 30,
+"xp": null,
+"pick": [
+1416,
+9.5,
+62.2
+],
+"turn": [
+1416,
+9.5,
+62.2
+],
+"inside": false,
+"pre": [],
+"preg": []
+}
+],
+"mlo": 25,
+"mhi": 42,
+"boss": {
+"id": 3977,
+"name": "High Inquisitor Whitemane",
+"lvl": 42,
+"guess": false
+},
+"emax": 42
+},
+"Razorfen Kraul": {
+"name": "Razorfen Kraul",
+"entrance": [
+1413,
+42.9,
+90.2
+],
+"lo": 26,
+"hi": 34,
+"quests": [
+{
+"q": 1101,
+"name": "The Crone of the Kraul",
+"level": 34,
+"req": 29,
+"xp": null,
+"pick": [
+1444,
+89.6,
+46.6
+],
+"turn": [
+1444,
+89.6,
+46.6
+],
+"inside": false,
+"pre": [
+1100
+],
+"preg": []
+},
+{
+"q": 1142,
+"name": "Mortality Wanes",
+"level": 30,
+"req": 25,
+"xp": null,
+"pick": null,
+"turn": [
+1457,
+69.5,
+67.8
+],
+"inside": true,
+"pre": [],
+"preg": []
+},
+{
+"q": 1221,
+"name": "Blueleaf Tubers",
+"level": 26,
+"req": 20,
+"xp": null,
+"pick": [
+1413,
+62.4,
+37.6
+],
+"turn": [
+1413,
+62.4,
+37.6
+],
+"inside": false,
+"pre": [],
+"preg": []
+}
+],
+"mlo": 24,
+"mhi": 33,
+"boss": {
+"id": 4421,
+"name": "Charlga Razorflank",
+"lvl": 33,
+"guess": false
+},
+"emax": 33
+},
+"The Temple of Atal'Hakkar": {
+"name": "The Temple of Atal'Hakkar",
+"entrance": [
+1435,
+69.9,
+53.5
+],
+"lo": 52,
+"hi": 60,
+"quests": [
+{
+"q": 1446,
+"name": "Jammal'an the Prophet",
+"level": 53,
+"req": 38,
+"xp": null,
+"pick": [
+1425,
+33.8,
+75.2
+],
+"turn": [
+1425,
+33.8,
+75.2
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 1475,
+"name": "Into The Temple of Atal'Hakkar",
+"level": 50,
+"req": 41,
+"xp": null,
+"pick": [
+1453,
+69.5,
+40.4
+],
+"turn": [
+1453,
+69.5,
+40.4
+],
+"inside": false,
+"pre": [
+1469
+],
+"preg": []
+},
+{
+"q": 3528,
+"name": "The God Hakkar",
+"level": 53,
+"req": 40,
+"xp": null,
+"pick": [
+1446,
+67.0,
+22.4
+],
+"turn": [
+1446,
+67.0,
+22.4
+],
+"inside": false,
+"pre": [
+4787
+],
+"preg": []
+},
+{
+"q": 4143,
+"name": "Haze of Evil",
+"level": 52,
+"req": 47,
+"xp": null,
+"pick": [
+1444,
+45.1,
+25.6
+],
+"turn": [
+1449,
+42.9,
+9.6
+],
+"inside": false,
+"pre": [
+4142
+],
+"preg": []
+},
+{
+"q": 8422,
+"name": "Trolls of a Feather",
+"level": 52,
+"req": 50,
+"xp": null,
+"pick": [
+1448,
+41.4,
+45.0
+],
+"turn": [
+1448,
+41.4,
+45.0
+],
+"inside": false,
+"pre": [
+8421
+],
+"preg": []
+},
+{
+"q": 8733,
+"name": "Eranikus, Tyrant of the Dream",
+"level": 60,
+"req": 60,
+"xp": null,
+"pick": null,
+"turn": [
+1438,
+37.5,
+47.9
+],
+"inside": true,
+"pre": [
+8555
+],
+"preg": []
+},
+{
+"q": 96088,
+"name": "In Demand - Titan Relics",
+"level": 60,
+"req": 60,
+"xp": null,
+"pick": [
+1434,
+28.5,
+75.9
+],
+"turn": [
+1434,
+28.5,
+75.9
+],
+"inside": false,
+"pre": [],
+"preg": []
+}
+],
+"mlo": 46,
+"mhi": 53,
+"boss": {
+"id": 5709,
+"name": "Shade of Eranikus",
+"lvl": 55,
+"guess": false
+},
+"emax": 55
+},
+"Zul'Farrak": {
+"name": "Zul'Farrak",
+"entrance": [
+1446,
+38.7,
+20.1
+],
+"lo": 45,
+"hi": 47,
+"quests": [
+{
+"q": 2768,
+"name": "Divino-matic Rod",
+"level": 47,
+"req": 40,
+"xp": null,
+"pick": [
+1446,
+52.5,
+28.5
+],
+"turn": [
+1446,
+52.5,
+28.5
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 2770,
+"name": "Gahz'rilla",
+"level": 50,
+"req": 40,
+"xp": null,
+"pick": [
+1441,
+78.1,
+77.1
+],
+"turn": [
+1441,
+78.1,
+77.1
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 2846,
+"name": "Tiara of the Deep",
+"level": 46,
+"req": 40,
+"xp": null,
+"pick": [
+1445,
+46.1,
+57.1
+],
+"turn": [
+1445,
+46.1,
+57.1
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 2864,
+"name": "Tran'rek",
+"level": 45,
+"req": 40,
+"xp": null,
+"pick": [
+1434,
+26.9,
+77.2
+],
+"turn": [
+1446,
+51.6,
+26.8
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 2865,
+"name": "Scarab Shells",
+"level": 45,
+"req": 40,
+"xp": null,
+"pick": [
+1446,
+51.6,
+26.8
+],
+"turn": [
+1446,
+51.6,
+26.8
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 2991,
+"name": "Nekrum's Medallion",
+"level": 47,
+"req": 40,
+"xp": null,
+"pick": [
+1419,
+66.9,
+19.5
+],
+"turn": [
+1419,
+66.9,
+19.5
+],
+"inside": false,
+"pre": [
+2990
+],
+"preg": []
+},
+{
+"q": 3042,
+"name": "Troll Temper",
+"level": 45,
+"req": 40,
+"xp": null,
+"pick": [
+1446,
+51.4,
+28.8
+],
+"turn": [
+1446,
+51.4,
+28.8
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 3527,
+"name": "The Prophecy of Mosh'aru",
+"level": 47,
+"req": 40,
+"xp": null,
+"pick": [
+1446,
+67.0,
+22.4
+],
+"turn": [
+1446,
+67.0,
+22.4
+],
+"inside": false,
+"pre": [
+3520
+],
+"preg": []
+},
+{
+"q": 96770,
+"name": "The Witch Doctor's Head",
+"level": 46,
+"req": 39,
+"xp": null,
+"pick": [
+1416,
+15.3,
+73.9
+],
+"turn": [
+1416,
+15.3,
+73.9
+],
+"inside": false,
+"pre": [],
+"preg": []
+}
+],
+"mlo": 39,
+"mhi": 52,
+"boss": {
+"id": 7267,
+"name": "Chief Ukorz Sandscalp",
+"lvl": 48,
+"guess": false
+},
+"emax": 63
+},
+"Gnomeregan": {
+"name": "Gnomeregan",
+"entrance": [
+1426,
+24.3,
+39.8
+],
+"lo": 27,
+"hi": 30,
+"quests": [
+{
+"q": 2904,
+"name": "A Fine Mess",
+"level": 30,
+"req": 24,
+"xp": null,
+"pick": null,
+"turn": [
+1434,
+27.6,
+77.5
+],
+"inside": true,
+"pre": [],
+"preg": []
+},
+{
+"q": 2922,
+"name": "Save Techbot's Brain!",
+"level": 26,
+"req": 20,
+"xp": null,
+"pick": [
+1455,
+69.5,
+50.3
+],
+"turn": [
+1455,
+69.5,
+50.3
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 2923,
+"name": "Tinkmaster Overspark",
+"level": 26,
+"req": 20,
+"xp": null,
+"pick": [
+1453,
+51.0,
+48.4
+],
+"turn": [
+1455,
+69.5,
+50.3
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 2924,
+"name": "Essential Artificials",
+"level": 30,
+"req": 24,
+"xp": null,
+"pick": [
+1455,
+67.9,
+46.1
+],
+"turn": [
+1455,
+67.9,
+46.1
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 2925,
+"name": "Klockmort's Essentials",
+"level": 30,
+"req": 24,
+"xp": null,
+"pick": [
+1457,
+59.5,
+45.4
+],
+"turn": [
+1455,
+67.9,
+46.1
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 2926,
+"name": "Gnogaine",
+"level": 27,
+"req": 20,
+"xp": null,
+"pick": [
+1426,
+45.9,
+49.4
+],
+"turn": [
+1426,
+45.9,
+49.4
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 2927,
+"name": "The Day After",
+"level": 27,
+"req": 20,
+"xp": null,
+"pick": [
+1455,
+69.2,
+50.5
+],
+"turn": [
+1426,
+45.9,
+49.4
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 2928,
+"name": "Gyrodrillmatic Excavationators",
+"level": 30,
+"req": 20,
+"xp": null,
+"pick": [
+1453,
+62.6,
+34.1
+],
+"turn": [
+1453,
+62.6,
+34.1
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 2929,
+"name": "The Grand Betrayal",
+"level": 35,
+"req": 25,
+"xp": null,
+"pick": [
+1455,
+68.8,
+49.0
+],
+"turn": [
+1455,
+68.8,
+49.0
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 2930,
+"name": "Data Rescue",
+"level": 30,
+"req": 25,
+"xp": null,
+"pick": [
+1455,
+69.8,
+48.1
+],
+"turn": [
+1455,
+69.8,
+48.1
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 2931,
+"name": "Castpipe's Task",
+"level": 28,
+"req": 25,
+"xp": null,
+"pick": [
+1442,
+59.5,
+67.2
+],
+"turn": [
+1455,
+69.8,
+48.1
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 2962,
+"name": "The Only Cure is More Green Glow",
+"level": 30,
+"req": 20,
+"xp": null,
+"pick": [
+1426,
+45.9,
+49.4
+],
+"turn": [
+1426,
+45.9,
+49.4
+],
+"inside": false,
+"pre": [
+2926
+],
+"preg": []
+}
+],
+"mlo": 25,
+"mhi": 41,
+"boss": {
+"id": 7800,
+"name": "Mekgineer Thermaplugg",
+"lvl": 34,
+"guess": false
+},
+"emax": 41
+},
+"Razorfen Downs": {
+"name": "Razorfen Downs",
+"entrance": [
+1413,
+49.0,
+93.9
+],
+"lo": 41,
+"hi": 45,
+"quests": [
+{
+"q": 3636,
+"name": "Bring the Light",
+"level": 42,
+"req": 39,
+"xp": null,
+"pick": [
+1453,
+50.3,
+45.5
+],
+"turn": [
+1453,
+50.3,
+45.5
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 6626,
+"name": "A Host of Evil",
+"level": 35,
+"req": 28,
+"xp": null,
+"pick": [
+1413,
+49.0,
+94.9
+],
+"turn": [
+1413,
+49.0,
+94.9
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 93604,
+"name": "Agamaggan's Blood",
+"level": 45,
+"req": 35,
+"xp": null,
+"pick": [
+2652,
+72.7,
+31.2
+],
+"turn": [
+2652,
+72.7,
+31.2
+],
+"inside": false,
+"pre": [
+93601
+],
+"preg": []
+},
+{
+"q": 96773,
+"name": "The Coldbringer's Eye",
+"level": 41,
+"req": 34,
+"xp": null,
+"pick": [
+1416,
+15.3,
+73.9
+],
+"turn": [
+1416,
+15.3,
+73.9
+],
+"inside": false,
+"pre": [],
+"preg": []
+}
+],
+"mlo": 34,
+"mhi": 40,
+"boss": {
+"id": 7358,
+"name": "Amnennar the Coldbringer",
+"lvl": 41,
+"guess": false
+},
+"emax": 41
+},
+"Blackrock Depths": {
+"name": "Blackrock Depths",
+"entrance": [
+1427,
+34.8,
+85.3
+],
+"lo": 54,
+"hi": 59,
+"quests": [
+{
+"q": 3801,
+"name": "Dark Iron Legacy",
+"level": 52,
+"req": 48,
+"xp": null,
+"pick": [
+1428,
+29.0,
+28.9
+],
+"turn": [
+1428,
+29.0,
+28.9
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 4024,
+"name": "A Taste of Flame",
+"level": 58,
+"req": 52,
+"xp": null,
+"pick": [
+1428,
+95.1,
+31.6
+],
+"turn": [
+1428,
+95.1,
+31.6
+],
+"inside": false,
+"pre": [
+4022,
+4023
+],
+"preg": []
+},
+{
+"q": 4123,
+"name": "The Heart of the Mountain",
+"level": 55,
+"req": 50,
+"xp": null,
+"pick": [
+1428,
+65.2,
+23.9
+],
+"turn": [
+1428,
+65.2,
+23.9
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 4126,
+"name": "Hurley Blackbreath",
+"level": 55,
+"req": 50,
+"xp": null,
+"pick": [
+1426,
+46.8,
+52.4
+],
+"turn": [
+1426,
+46.8,
+52.4
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 4128,
+"name": "Ragnar Thunderbrew",
+"level": 55,
+"req": 50,
+"xp": null,
+"pick": [
+1419,
+63.6,
+20.6
+],
+"turn": [
+1426,
+46.8,
+52.4
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 4136,
+"name": "Ribbly Screwspigot",
+"level": 53,
+"req": 48,
+"xp": null,
+"pick": [
+1428,
+66.1,
+21.9
+],
+"turn": [
+1428,
+66.1,
+21.9
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 4242,
+"name": "Abandoned Hope",
+"level": 54,
+"req": 48,
+"xp": null,
+"pick": null,
+"turn": [
+1428,
+84.7,
+69.0
+],
+"inside": true,
+"pre": [
+4241
+],
+"preg": []
+},
+{
+"q": 4263,
+"name": "Incendius!",
+"level": 56,
+"req": 48,
+"xp": null,
+"pick": [
+1428,
+85.4,
+70.1
+],
+"turn": [
+1428,
+85.4,
+70.1
+],
+"inside": false,
+"pre": [
+4262
+],
+"preg": []
+},
+{
+"q": 4286,
+"name": "The Good Stuff",
+"level": 56,
+"req": 50,
+"xp": null,
+"pick": [
+1428,
+84.6,
+68.7
+],
+"turn": [
+1428,
+84.6,
+68.7
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 4322,
+"name": "Jail Break!",
+"level": 58,
+"req": 50,
+"xp": null,
+"pick": null,
+"turn": [
+1428,
+84.7,
+69.0
+],
+"inside": true,
+"pre": [
+4282
+],
+"preg": []
+},
+{
+"q": 4324,
+"name": "Yuka Screwspigot",
+"level": 53,
+"req": 48,
+"xp": null,
+"pick": [
+1446,
+67.0,
+24.0
+],
+"turn": [
+1428,
+66.1,
+21.9
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 4361,
+"name": "The Bearer of Bad News",
+"level": 59,
+"req": 50,
+"xp": null,
+"pick": null,
+"turn": [
+1455,
+39.1,
+56.2
+],
+"inside": true,
+"pre": [
+4342
+],
+"preg": []
+},
+{
+"q": 4363,
+"name": "The Princess's Surprise",
+"level": 59,
+"req": 50,
+"xp": null,
+"pick": null,
+"turn": [
+1455,
+39.1,
+56.2
+],
+"inside": true,
+"pre": [
+4362
+],
+"preg": []
+},
+{
+"q": 7848,
+"name": "Attunement to the Core",
+"level": 60,
+"req": 55,
+"xp": null,
+"pick": [
+1427,
+32.1,
+94.7
+],
+"turn": [
+1427,
+32.1,
+94.7
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 9131,
+"name": "Binding the Dreadnaught",
+"level": 60,
+"req": 55,
+"xp": null,
+"pick": [
+1423,
+72.0,
+48.5
+],
+"turn": [
+1423,
+72.0,
+48.5
+],
+"inside": false,
+"pre": [],
+"preg": []
+}
+],
+"mlo": 50,
+"mhi": 57,
+"boss": {
+"id": 9019,
+"name": "Emperor Dagran Thaurissan",
+"lvl": 59,
+"guess": false
+},
+"emax": 60
+},
+"Blackrock Spire": {
+"name": "Blackrock Spire",
+"entrance": [
+1427,
+34.8,
+85.3
+],
+"lo": 60,
+"hi": 60,
+"quests": [
+{
+"q": 4701,
+"name": "Put Her Down",
+"level": 59,
+"req": 55,
+"xp": null,
+"pick": [
+1428,
+85.8,
+69.0
+],
+"turn": [
+1428,
+85.8,
+69.0
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 4729,
+"name": "Kibler's Exotic Pets",
+"level": 59,
+"req": 55,
+"xp": null,
+"pick": [
+1428,
+65.9,
+21.9
+],
+"turn": [
+1428,
+65.9,
+21.9
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 4734,
+"name": "Egg Freezing",
+"level": 60,
+"req": 57,
+"xp": null,
+"pick": [
+1428,
+65.2,
+24
+],
+"turn": [
+1428,
+65.2,
+24
+],
+"inside": false,
+"pre": [
+4810
+],
+"preg": []
+},
+{
+"q": 4735,
+"name": "Egg Collection",
+"level": 60,
+"req": 57,
+"xp": null,
+"pick": [
+1428,
+65.2,
+24
+],
+"turn": [
+1428,
+65.2,
+24
+],
+"inside": false,
+"pre": [
+4734
+],
+"preg": []
+},
+{
+"q": 4764,
+"name": "Doomrigger's Clasp",
+"level": 60,
+"req": 57,
+"xp": null,
+"pick": [
+1428,
+84.8,
+69.1
+],
+"turn": [
+1428,
+84.8,
+69.1
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 4765,
+"name": "Delivery to Ridgewell",
+"level": 60,
+"req": 57,
+"xp": null,
+"pick": [
+1428,
+84.8,
+69.1
+],
+"turn": [
+1453,
+76.9,
+47.8
+],
+"inside": false,
+"pre": [
+4764
+],
+"preg": []
+},
+{
+"q": 4766,
+"name": "Mayara Brightwing",
+"level": 60,
+"req": 57,
+"xp": null,
+"pick": [
+1453,
+76.9,
+47.8
+],
+"turn": [
+1428,
+84.8,
+69.1
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 4788,
+"name": "The Final Tablets",
+"level": 58,
+"req": 40,
+"xp": null,
+"pick": [
+1446,
+66.9,
+24.0
+],
+"turn": [
+1446,
+66.9,
+24.0
+],
+"inside": false,
+"pre": [
+5065
+],
+"preg": []
+},
+{
+"q": 4862,
+"name": "En-Ay-Es-Tee-Why",
+"level": 59,
+"req": 55,
+"xp": null,
+"pick": [
+1428,
+65.9,
+21.9
+],
+"turn": [
+1428,
+65.9,
+21.9
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 4866,
+"name": "Mother's Milk",
+"level": 60,
+"req": 55,
+"xp": null,
+"pick": [
+1428,
+65.0,
+23.8
+],
+"turn": [
+1428,
+65.0,
+23.8
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 4907,
+"name": "Tinkee Steamboil",
+"level": 60,
+"req": 57,
+"xp": null,
+"pick": [
+1452,
+61.6,
+38.6
+],
+"turn": [
+1428,
+65.2,
+24
+],
+"inside": false,
+"pre": [
+4810
+],
+"preg": []
+},
+{
+"q": 5002,
+"name": "Message to Maxwell",
+"level": 59,
+"req": 55,
+"xp": null,
+"pick": null,
+"turn": [
+1428,
+84.7,
+69.0
+],
+"inside": true,
+"pre": [
+5001
+],
+"preg": []
+},
+{
+"q": 5047,
+"name": "Pip Quickwit, At Your Service!",
+"level": 60,
+"req": 55,
+"xp": null,
+"pick": null,
+"turn": [
+1452,
+61.0,
+38.8
+],
+"inside": true,
+"pre": [],
+"preg": []
+},
+{
+"q": 5081,
+"name": "Maxwell's Mission",
+"level": 60,
+"req": 55,
+"xp": null,
+"pick": [
+1428,
+84.7,
+69.0
+],
+"turn": [
+1428,
+84.7,
+69.0
+],
+"inside": false,
+"pre": [
+5002
+],
+"preg": []
+},
+{
+"q": 5089,
+"name": "General Drakkisath's Command",
+"level": 60,
+"req": 55,
+"xp": null,
+"pick": null,
+"turn": [
+1428,
+84.7,
+69.0
+],
+"inside": true,
+"pre": [],
+"preg": []
+},
+{
+"q": 5102,
+"name": "General Drakkisath's Demise",
+"level": 60,
+"req": 55,
+"xp": null,
+"pick": [
+1428,
+84.7,
+69.0
+],
+"turn": [
+1428,
+84.7,
+69.0
+],
+"inside": false,
+"pre": [
+5089
+],
+"preg": []
+},
+{
+"q": 5160,
+"name": "The Matron Protectorate",
+"level": 60,
+"req": 57,
+"xp": null,
+"pick": null,
+"turn": [
+1452,
+54.5,
+51.2
+],
+"inside": true,
+"pre": [],
+"preg": []
+},
+{
+"q": 5166,
+"name": "Breastplate of the Chromatic Flight",
+"level": 60,
+"req": 57,
+"xp": null,
+"pick": [
+1422,
+39.4,
+66.6
+],
+"turn": [
+1422,
+39.4,
+66.8
+],
+"inside": false,
+"pre": [
+5164
+],
+"preg": []
+},
+{
+"q": 5167,
+"name": "Legplates of the Chromatic Defier",
+"level": 60,
+"req": 57,
+"xp": null,
+"pick": [
+1422,
+39.4,
+66.6
+],
+"turn": [
+1422,
+39.4,
+66.8
+],
+"inside": false,
+"pre": [
+5164
+],
+"preg": []
+},
+{
+"q": 6502,
+"name": "Drakefire Amulet",
+"level": 60,
+"req": 50,
+"xp": null,
+"pick": [
+1452,
+54.5,
+51.2
+],
+"turn": [
+1452,
+54.5,
+51.2
+],
+"inside": false,
+"pre": [
+6501
+],
+"preg": []
+},
+{
+"q": 6821,
+"name": "Eye of the Emberseer",
+"level": 60,
+"req": 56,
+"xp": null,
+"pick": [
+1447,
+79.3,
+73.7
+],
+"turn": [
+1447,
+79.3,
+73.7
+],
+"inside": false,
+"pre": [],
+"preg": [
+6804,
+6805
+]
+},
+{
+"q": 8911,
+"name": "An Earnest Proposition",
+"level": 60,
+"req": 58,
+"xp": null,
+"pick": [
+1455,
+43.5,
+52.6
+],
+"turn": [
+1455,
+43.5,
+52.6
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 84153,
+"name": "An Earnest Proposition",
+"level": 60,
+"req": 58,
+"xp": null,
+"pick": [
+1426,
+58.1,
+29.5
+],
+"turn": [
+1426,
+58.1,
+29.5
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 96075,
+"name": "In Demand - Blackrock Legal Records",
+"level": 60,
+"req": 60,
+"xp": null,
+"pick": [
+1434,
+28.5,
+75.9
+],
+"turn": [
+1434,
+28.5,
+75.9
+],
+"inside": false,
+"pre": [],
+"preg": []
+}
+],
+"mlo": 54,
+"mhi": 62,
+"boss": {
+"id": 10363,
+"name": "General Drakkisath",
+"lvl": 62,
+"guess": false
+},
+"emax": 63
+},
+"Scholomance": {
+"name": "Scholomance",
+"entrance": [
+1422,
+69.7,
+73.2
+],
+"lo": 60,
+"hi": 60,
+"quests": [
+{
+"q": 4771,
+"name": "Dawn's Gambit",
+"level": 60,
+"req": 57,
+"xp": null,
+"pick": [
+1423,
+71.7,
+49.9
+],
+"turn": [
+1423,
+71.7,
+49.9
+],
+"inside": false,
+"pre": [
+5531
+],
+"preg": []
+},
+{
+"q": 5343,
+"name": "Barov Family Fortune",
+"level": 60,
+"req": 52,
+"xp": null,
+"pick": [
+1422,
+43.5,
+83.7
+],
+"turn": [
+1422,
+43.5,
+83.7
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 5382,
+"name": "Doctor Theolen Krastinov, the Butcher",
+"level": 60,
+"req": 55,
+"xp": null,
+"pick": [
+1422,
+70.2,
+73.7
+],
+"turn": [
+1422,
+70.2,
+73.7
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 5384,
+"name": "Kirtonos the Herald",
+"level": 60,
+"req": 55,
+"xp": null,
+"pick": [
+1422,
+70.2,
+73.7
+],
+"turn": [
+1422,
+70.2,
+73.7
+],
+"inside": false,
+"pre": [
+5515
+],
+"preg": []
+},
+{
+"q": 5466,
+"name": "The Lich, Ras Frostwhisper",
+"level": 60,
+"req": 57,
+"xp": null,
+"pick": [
+1422,
+70.6,
+74.1
+],
+"turn": [
+1422,
+70.6,
+74.1
+],
+"inside": false,
+"pre": [
+5465
+],
+"preg": []
+},
+{
+"q": 5515,
+"name": "Krastinov's Bag of Horrors",
+"level": 60,
+"req": 55,
+"xp": null,
+"pick": [
+1422,
+70.2,
+73.7
+],
+"turn": [
+1422,
+70.2,
+73.7
+],
+"inside": false,
+"pre": [
+5382
+],
+"preg": []
+},
+{
+"q": 5529,
+"name": "Plagued Hatchlings",
+"level": 58,
+"req": 55,
+"xp": null,
+"pick": [
+1423,
+71.7,
+49.9
+],
+"turn": [
+1423,
+71.7,
+49.9
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 5531,
+"name": "Betina Bigglezink",
+"level": 60,
+"req": 57,
+"xp": null,
+"pick": [
+1423,
+71.9,
+48.3
+],
+"turn": [
+1423,
+71.7,
+49.9
+],
+"inside": false,
+"pre": [
+5522
+],
+"preg": []
+},
+{
+"q": 7629,
+"name": "Imp Delivery",
+"level": 60,
+"req": 60,
+"xp": null,
+"pick": [
+1428,
+12.4,
+31.6
+],
+"turn": [
+1428,
+12.4,
+31.6
+],
+"inside": false,
+"pre": [
+7625
+],
+"preg": []
+},
+{
+"q": 9005,
+"name": "Saving the Best for Last",
+"level": 60,
+"req": 58,
+"xp": null,
+"pick": [
+1455,
+43.5,
+52.6
+],
+"turn": [
+1455,
+43.5,
+52.6
+],
+"inside": false,
+"pre": [
+8997
+],
+"preg": []
+}
+],
+"mlo": 57,
+"mhi": 61,
+"boss": {
+"id": 1853,
+"name": "Darkmaster Gandling",
+"lvl": 61,
+"guess": false
+},
+"emax": 62
+},
+"Stratholme": {
+"name": "Stratholme",
+"entrance": [
+1423,
+26.52,
+10.36
+],
+"lo": 60,
+"hi": 60,
+"quests": [
+{
+"q": 5212,
+"name": "The Flesh Does Not Lie",
+"level": 60,
+"req": 55,
+"xp": null,
+"pick": [
+1423,
+71.7,
+49.9
+],
+"turn": [
+1423,
+71.7,
+49.9
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 5213,
+"name": "The Active Agent",
+"level": 60,
+"req": 55,
+"xp": null,
+"pick": [
+1423,
+71.7,
+49.9
+],
+"turn": [
+1423,
+71.7,
+49.9
+],
+"inside": false,
+"pre": [
+5212
+],
+"preg": []
+},
+{
+"q": 5214,
+"name": "The Great Ezra Grimm",
+"level": 60,
+"req": 55,
+"xp": null,
+"pick": [
+1423,
+70.9,
+48.4
+],
+"turn": [
+1423,
+70.9,
+48.4
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 5243,
+"name": "Houses of the Holy",
+"level": 60,
+"req": 55,
+"xp": null,
+"pick": [
+1423,
+71.9,
+48.3
+],
+"turn": [
+1423,
+71.9,
+48.3
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 5251,
+"name": "The Archivist",
+"level": 60,
+"req": 55,
+"xp": null,
+"pick": [
+1423,
+71.6,
+50.1
+],
+"turn": [
+1423,
+71.6,
+50.1
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 5262,
+"name": "The Truth Comes Crashing Down",
+"level": 60,
+"req": 55,
+"xp": null,
+"pick": null,
+"turn": [
+1423,
+71.6,
+50.1
+],
+"inside": true,
+"pre": [
+5251
+],
+"preg": []
+},
+{
+"q": 5263,
+"name": "Above and Beyond",
+"level": 60,
+"req": 55,
+"xp": null,
+"pick": [
+1423,
+71.6,
+50.1
+],
+"turn": [
+1423,
+71.6,
+50.1
+],
+"inside": false,
+"pre": [
+5262
+],
+"preg": []
+},
+{
+"q": 5282,
+"name": "The Restless Souls",
+"level": 60,
+"req": 55,
+"xp": null,
+"pick": [
+1423,
+11.4,
+26.6
+],
+"turn": [
+1423,
+11.4,
+26.6
+],
+"inside": false,
+"pre": [
+5281
+],
+"preg": []
+},
+{
+"q": 5848,
+"name": "Of Love and Family",
+"level": 60,
+"req": 52,
+"xp": null,
+"pick": [
+1422,
+65.8,
+75.4
+],
+"turn": [
+1423,
+5.2,
+35.6
+],
+"inside": false,
+"pre": [
+5846
+],
+"preg": []
+},
+{
+"q": 8936,
+"name": "Just Compensation",
+"level": 60,
+"req": 58,
+"xp": null,
+"pick": [
+1455,
+43.5,
+52.6
+],
+"turn": [
+1455,
+43.5,
+52.6
+],
+"inside": false,
+"pre": [
+8977
+],
+"preg": []
+},
+{
+"q": 8946,
+"name": "Proof of Life",
+"level": 60,
+"req": 58,
+"xp": null,
+"pick": null,
+"turn": [
+1423,
+26.1,
+11.3
+],
+"inside": true,
+"pre": [
+8945
+],
+"preg": []
+},
+{
+"q": 8958,
+"name": "Anthion's Parting Words",
+"level": 60,
+"req": 58,
+"xp": null,
+"pick": [
+1423,
+26.1,
+11.3
+],
+"turn": [
+1455,
+43.5,
+52.6
+],
+"inside": false,
+"pre": [
+9015
+],
+"preg": []
+},
+{
+"q": 9121,
+"name": "The Dread Citadel - Naxxramas",
+"level": 60,
+"req": 60,
+"xp": null,
+"pick": [
+1423,
+71.7,
+48.7
+],
+"turn": [
+1423,
+71.7,
+48.7
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 84169,
+"name": "Just Compensation",
+"level": 60,
+"req": 58,
+"xp": null,
+"pick": [
+1426,
+58.1,
+29.5
+],
+"turn": [
+1426,
+58.1,
+29.5
+],
+"inside": false,
+"pre": [],
+"preg": []
+}
+],
+"mlo": 55,
+"mhi": 62,
+"boss": {
+"id": 10440,
+"name": "Baron Rivendare",
+"lvl": 62,
+"guess": false
+},
+"emax": 62
+},
+"Maraudon": {
+"name": "Maraudon",
+"entrance": [
+1443,
+29.1,
+62.5
+],
+"lo": 47,
+"hi": 51,
+"quests": [
+{
+"q": 7028,
+"name": "Twisted Evils",
+"level": 47,
+"req": 41,
+"xp": null,
+"pick": [
+1443,
+62.2,
+39.6
+],
+"turn": [
+1443,
+62.2,
+39.6
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 7041,
+"name": "Vyletongue Corruption",
+"level": 47,
+"req": 41,
+"xp": null,
+"pick": [
+1443,
+68.5,
+8.9
+],
+"turn": [
+1443,
+68.5,
+8.9
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 7065,
+"name": "Corruption of Earth and Seed",
+"level": 51,
+"req": 45,
+"xp": null,
+"pick": [
+1443,
+63.8,
+10.7
+],
+"turn": [
+1443,
+63.8,
+10.7
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 7066,
+"name": "Seed of Life",
+"level": 51,
+"req": 45,
+"xp": null,
+"pick": null,
+"turn": [
+1450,
+36.2,
+41.8
+],
+"inside": true,
+"pre": [],
+"preg": []
+},
+{
+"q": 7067,
+"name": "The Pariah's Instructions",
+"level": 48,
+"req": 39,
+"xp": null,
+"pick": [
+1443,
+50.4,
+86.7
+],
+"turn": [
+1443,
+50.4,
+86.7
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 7070,
+"name": "Shadowshard Fragments",
+"level": 42,
+"req": 39,
+"xp": null,
+"pick": [
+1445,
+66.4,
+49.3
+],
+"turn": [
+1445,
+66.4,
+49.3
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 93404,
+"name": "Rot and Regret",
+"level": 49,
+"req": 35,
+"xp": null,
+"pick": [
+2652,
+69.7,
+71.8
+],
+"turn": [
+2652,
+69.7,
+71.8
+],
+"inside": false,
+"pre": [
+93594
+],
+"preg": []
+}
+],
+"mlo": 42,
+"mhi": 51,
+"boss": {
+"id": 12201,
+"name": "Princess Theradras",
+"lvl": 51,
+"guess": false
+},
+"emax": 52
+},
+"Dire Maul": {
+"name": "Dire Maul",
+"entrance": [
+1444,
+59.2,
+45.1
+],
+"lo": 58,
+"hi": 60,
+"quests": [
+{
+"q": 7441,
+"name": "Pusillin and the Elder Azj'Tordin",
+"level": 58,
+"req": 54,
+"xp": null,
+"pick": [
+1444,
+76.9,
+37.4
+],
+"turn": [
+1444,
+76.9,
+37.4
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 7482,
+"name": "Elven Legends",
+"level": 60,
+"req": 54,
+"xp": null,
+"pick": [
+1444,
+31.6,
+43.5
+],
+"turn": [
+1444,
+31.6,
+43.5
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 7488,
+"name": "Lethtendris's Web",
+"level": 57,
+"req": 54,
+"xp": null,
+"pick": [
+1444,
+30.4,
+46.2
+],
+"turn": [
+1444,
+30.4,
+46.2
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 7494,
+"name": "Feathermoon Stronghold",
+"level": 57,
+"req": 54,
+"xp": null,
+"pick": [
+1453,
+56.4,
+74.1
+],
+"turn": [
+1444,
+30.4,
+46.2
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 7581,
+"name": "The Prison's Bindings",
+"level": 60,
+"req": 60,
+"xp": null,
+"pick": [
+1419,
+34.1,
+50.1
+],
+"turn": [
+1419,
+34.1,
+50.1
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 9136,
+"name": "Savage Flora",
+"level": 60,
+"req": 55,
+"xp": null,
+"pick": [
+1423,
+71.4,
+49.4
+],
+"turn": [
+1423,
+71.4,
+49.4
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 9319,
+"name": "A Light in Dark Places",
+"level": 60,
+"req": 50,
+"xp": null,
+"pick": [
+1438,
+56.6,
+91.9
+],
+"turn": [
+1438,
+56.6,
+91.9
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 96076,
+"name": "In Demand - Ancient Elven Curiosities",
+"level": 60,
+"req": 60,
+"xp": null,
+"pick": [
+1434,
+28.5,
+75.9
+],
+"turn": [
+1434,
+28.5,
+75.9
+],
+"inside": false,
+"pre": [],
+"preg": []
+}
+],
+"mlo": 54,
+"mhi": 61,
+"boss": {
+"id": 11501,
+"name": "King Gordok",
+"lvl": 62,
+"guess": false
+},
+"emax": 62
+},
+"Blackmaw Hold": {
+"name": "Blackmaw Hold",
+"entrance": [
+1447,
+38.58,
+33.22
+],
+"lo": 55,
+"hi": 60,
+"quests": [
+{
+"q": 92065,
+"name": "Blackmaw Reclamation",
+"level": 60,
+"req": 47,
+"xp": null,
+"pick": [
+1447,
+42.3,
+20.1
+],
+"turn": [
+1447,
+42.3,
+20.1
+],
+"inside": false,
+"pre": [
+86814
+],
+"preg": []
+},
+{
+"q": 92066,
+"name": "The Twin Bears",
+"level": 55,
+"req": 47,
+"xp": null,
+"pick": [
+1447,
+41.3,
+20.1
+],
+"turn": [
+1447,
+41.3,
+20.1
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 92069,
+"name": "Claws That Rend, Tusks that Gore",
+"level": 58,
+"req": 45,
+"xp": null,
+"pick": [
+1447,
+42.4,
+42.6
+],
+"turn": [
+1447,
+42.4,
+42.6
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 92070,
+"name": "A Lost Memento",
+"level": 55,
+"req": 47,
+"xp": null,
+"pick": null,
+"turn": [
+1447,
+43.2,
+18.1
+],
+"inside": true,
+"pre": [],
+"preg": []
+},
+{
+"q": 92344,
+"name": "Get to the Roots of It",
+"level": 55,
+"req": 45,
+"xp": null,
+"pick": [
+1457,
+35.4,
+8.4
+],
+"turn": [
+1457,
+35.4,
+8.4
+],
+"inside": false,
+"pre": [
+92345,
+92346
+],
+"preg": []
+},
+{
+"q": 96246,
+"name": "Blackmaw Pouches",
+"level": 60,
+"req": 55,
+"xp": null,
+"pick": [
+1447,
+42,
+38.9
+],
+"turn": [
+1447,
+42,
+38.9
+],
+"inside": false,
+"pre": [
+97327
+],
+"preg": []
+},
+{
+"q": 97173,
+"name": "Blackmaw Magic",
+"level": 59,
+"req": 52,
+"xp": null,
+"pick": [
+1416,
+15.4,
+74.1
+],
+"turn": [
+1416,
+15.4,
+74.1
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 97327,
+"name": "Blackmaw Pouches",
+"level": 60,
+"req": 55,
+"xp": null,
+"pick": [
+1447,
+42,
+38.9
+],
+"turn": [
+1447,
+42,
+38.9
+],
+"inside": false,
+"pre": [],
+"preg": []
+}
+],
+"mlo": 55,
+"mhi": 57,
+"boss": {
+"id": 247198,
+"name": "Bonesnout the Unbroken",
+"lvl": 57,
+"guess": true
+},
+"emax": 57
+},
+"City of Dalaran": {
+"name": "City of Dalaran",
+"entrance": [
+1416,
+8.46,
+59.21
+],
+"lo": 33,
+"hi": 33,
+"quests": [
+{
+"q": 92456,
+"name": "A Green Sample",
+"level": 33,
+"req": 24,
+"xp": null,
+"pick": [
+1453,
+31.5,
+62.6
+],
+"turn": [
+1453,
+31.5,
+62.6
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 92457,
+"name": "Starving Arcane",
+"level": 33,
+"req": 24,
+"xp": null,
+"pick": [
+1421,
+68.6,
+45.1
+],
+"turn": [
+1421,
+68.6,
+45.1
+],
+"inside": false,
+"pre": [
+92432
+],
+"preg": []
+},
+{
+"q": 92458,
+"name": "Heart of Disruption",
+"level": 33,
+"req": 24,
+"xp": null,
+"pick": [
+1421,
+68.6,
+45.1
+],
+"turn": [
+1421,
+68.6,
+45.1
+],
+"inside": false,
+"pre": [
+92432
+],
+"preg": []
+},
+{
+"q": 92489,
+"name": "Power Overwhelming",
+"level": 33,
+"req": 24,
+"xp": null,
+"pick": [
+1453,
+48.7,
+87.6
+],
+"turn": [
+1453,
+48.7,
+87.6
+],
+"inside": false,
+"pre": [],
+"preg": []
+}
+],
+"mlo": 33,
+"mhi": 33,
+"boss": {
+"id": 247126,
+"name": "Atrexis the Grave Knight",
+"lvl": 33,
+"guess": true
+},
+"emax": 33
+},
+"Krol'dok Stronghold": {
+"name": "Krol'dok Stronghold",
+"entrance": [
+2548,
+37.45,
+37.3
+],
+"lo": 42,
+"hi": 45,
+"quests": [
+{
+"q": 94980,
+"name": "Krol'dok Moulding",
+"level": 41,
+"req": 38,
+"xp": null,
+"pick": null,
+"turn": [
+2548,
+64.5,
+82.0
+],
+"inside": true,
+"pre": [],
+"preg": []
+},
+{
+"q": 94981,
+"name": "Key Ingredients",
+"level": 41,
+"req": 38,
+"xp": null,
+"pick": [
+2548,
+64.5,
+82.0
+],
+"turn": [
+2548,
+64.5,
+82.0
+],
+"inside": false,
+"pre": [
+94980
+],
+"preg": []
+},
+{
+"q": 94982,
+"name": "Eye of Mugg",
+"level": 45,
+"req": 40,
+"xp": null,
+"pick": [
+2548,
+66.7,
+81.0
+],
+"turn": [
+2548,
+66.7,
+81.0
+],
+"inside": false,
+"pre": [
+94890
+],
+"preg": []
+},
+{
+"q": 94983,
+"name": "Twilight Mementos",
+"level": 42,
+"req": 38,
+"xp": null,
+"pick": [
+2548,
+30.7,
+49.1
+],
+"turn": [
+2548,
+30.7,
+49.1
+],
+"inside": false,
+"pre": [
+94890
+],
+"preg": []
+},
+{
+"q": 94984,
+"name": "Tome of Twilight",
+"level": 44,
+"req": 39,
+"xp": null,
+"pick": [
+2548,
+66.8,
+81.1
+],
+"turn": [
+2548,
+66.8,
+81.1
+],
+"inside": false,
+"pre": [
+94907
+],
+"preg": []
+},
+{
+"q": 94997,
+"name": "Lingering Essence",
+"level": 42,
+"req": 38,
+"xp": null,
+"pick": [
+2548,
+30.7,
+49.1
+],
+"turn": [
+2548,
+66.8,
+81.1
+],
+"inside": false,
+"pre": [
+94983
+],
+"preg": []
+},
+{
+"q": 94998,
+"name": "Curios of Curiosity",
+"level": 42,
+"req": 38,
+"xp": null,
+"pick": [
+2548,
+66.8,
+81.1
+],
+"turn": [
+2548,
+66.2,
+83.4
+],
+"inside": false,
+"pre": [
+94997
+],
+"preg": []
+},
+{
+"q": 96771,
+"name": "Vengeance of the Highborne",
+"level": 45,
+"req": 37,
+"xp": null,
+"pick": [
+1416,
+17.8,
+66.0
+],
+"turn": [
+1416,
+17.8,
+66.0
+],
+"inside": false,
+"pre": [],
+"preg": []
+}
+],
+"mlo": 41,
+"mhi": 45,
+"boss": {
+"id": 268423,
+"name": "Zalfan Moonshadow",
+"lvl": 45,
+"guess": true
+},
+"emax": 45
+},
+"Excavation Site: Wetlands": {
+"name": "Excavation Site: Wetlands",
+"entrance": [
+1437,
+47.79,
+56.16
+],
+"lo": 31,
+"hi": 31,
+"quests": [
+{
+"q": 95646,
+"name": "Horrors in the Highland",
+"level": 31,
+"req": 24,
+"xp": null,
+"pick": [
+1437,
+56.4,
+40.4
+],
+"turn": [
+1437,
+56.4,
+40.4
+],
+"inside": false,
+"pre": [
+275
+],
+"preg": []
+},
+{
+"q": 95737,
+"name": "Seeking Caitlin",
+"level": 31,
+"req": 24,
+"xp": null,
+"pick": [
+1440,
+35.0,
+48.5
+],
+"turn": [
+1437,
+11.9,
+58.8
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 95795,
+"name": "Fallen in the Fen",
+"level": 31,
+"req": 24,
+"xp": null,
+"pick": null,
+"turn": [
+1433,
+25.8,
+46.4
+],
+"inside": true,
+"pre": [
+95772
+],
+"preg": []
+},
+{
+"q": 95809,
+"name": "Heartwoven",
+"level": 31,
+"req": 24,
+"xp": null,
+"pick": null,
+"turn": [
+1437,
+11.9,
+58.8
+],
+"inside": true,
+"pre": [
+95647
+],
+"preg": []
+},
+{
+"q": 95810,
+"name": "Lost Relic Carry",
+"level": 31,
+"req": 24,
+"xp": null,
+"pick": null,
+"turn": [
+1437,
+38.8,
+52.4
+],
+"inside": true,
+"pre": [],
+"preg": []
+},
+{
+"q": 98815,
+"name": "Highland Hides",
+"level": 28,
+"req": 24,
+"xp": null,
+"pick": [
+1437,
+8.6,
+55.7
+],
+"turn": [
+1437,
+8.6,
+55.7
+],
+"inside": false,
+"pre": [
+484
+],
+"preg": []
+},
+{
+"q": 98824,
+"name": "Prehistoric Prism",
+"level": 31,
+"req": 24,
+"xp": null,
+"pick": [
+1437,
+38.8,
+52.4
+],
+"turn": [
+1455,
+69.9,
+18.6
+],
+"inside": false,
+"pre": [
+95810
+],
+"preg": []
+}
+],
+"mlo": 28,
+"mhi": 31,
+"boss": {
+"id": 262681,
+"name": "Ardin Grassman",
+"lvl": 31,
+"guess": true
+},
+"emax": 31
+},
+"The Drowned City": {
+"name": "The Drowned City",
+"entrance": [
+1434,
+21.24,
+27.81
+],
+"lo": 40,
+"hi": 40,
+"quests": [
+{
+"q": 95787,
+"name": "Take Two With Water",
+"level": 40,
+"req": 30,
+"xp": null,
+"pick": [
+1424,
+50.6,
+57.1
+],
+"turn": [
+1424,
+50.6,
+57.1
+],
+"inside": false,
+"pre": [
+95786
+],
+"preg": []
+},
+{
+"q": 95788,
+"name": "Magics of the Drowned City",
+"level": 40,
+"req": 30,
+"xp": null,
+"pick": [
+1424,
+50.6,
+57.1
+],
+"turn": [
+1424,
+50.6,
+57.1
+],
+"inside": false,
+"pre": [
+95786
+],
+"preg": []
+},
+{
+"q": 95789,
+"name": "Shady Saltseers",
+"level": 40,
+"req": 34,
+"xp": null,
+"pick": [
+1434,
+26.9,
+77.2
+],
+"turn": [
+1434,
+26.9,
+77.2
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 95791,
+"name": "The Saltseer Captain",
+"level": 40,
+"req": 34,
+"xp": null,
+"pick": [
+1434,
+26.9,
+77.2
+],
+"turn": [
+1434,
+26.9,
+77.2
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 97130,
+"name": "Ancient Gurubashi Secrets",
+"level": 40,
+"req": 34,
+"xp": null,
+"pick": [
+1416,
+15.4,
+74.1
+],
+"turn": [
+1416,
+15.4,
+74.1
+],
+"inside": false,
+"pre": [],
+"preg": []
+}
+],
+"mlo": 38,
+"mhi": 40,
+"boss": {
+"id": 260042,
+"name": "Captain Dreadrise",
+"lvl": 40,
+"guess": true
+},
+"emax": 40
+},
+"Alcaz Prison": {
+"name": "Alcaz Prison",
+"entrance": [
+1445,
+75.27,
+14.09
+],
+"lo": 53,
+"hi": 53,
+"quests": [
+{
+"q": 96377,
+"name": "State Secrets",
+"level": 53,
+"req": 48,
+"xp": null,
+"pick": [
+1453,
+78.3,
+71.1
+],
+"turn": [
+1453,
+78.3,
+71.1
+],
+"inside": false,
+"pre": [
+96337
+],
+"preg": []
+},
+{
+"q": 96379,
+"name": "State Secrets",
+"level": 53,
+"req": 48,
+"xp": null,
+"pick": [
+1434,
+28.5,
+75.8
+],
+"turn": [
+1434,
+28.5,
+75.8
+],
+"inside": false,
+"pre": [
+96337
+],
+"preg": []
+},
+{
+"q": 96381,
+"name": "A Bit of Wet Work",
+"level": 53,
+"req": 48,
+"xp": null,
+"pick": [
+1445,
+63.5,
+42.3
+],
+"turn": [
+1445,
+63.5,
+42.3
+],
+"inside": false,
+"pre": [
+95198
+],
+"preg": []
+},
+{
+"q": 96772,
+"name": "The Dragon's Journal",
+"level": 53,
+"req": 46,
+"xp": null,
+"pick": [
+1416,
+15.3,
+73.9
+],
+"turn": [
+1416,
+15.3,
+73.9
+],
+"inside": false,
+"pre": [],
+"preg": []
+}
+],
+"mlo": 53,
+"mhi": 53,
+"boss": {
+"id": 257016,
+"name": "Katerina the Cleaner",
+"lvl": 53,
+"guess": true
+},
+"emax": 53
+},
+"The Hall of Thanes": {
+"name": "The Hall of Thanes",
+"entrance": [
+1455,
+27.63,
+47.83
+],
+"lo": 15,
+"hi": 16,
+"quests": [
+{
+"q": 96393,
+"name": "Old Ironforge Incursion",
+"level": 16,
+"req": 9,
+"xp": null,
+"pick": [
+1426,
+64.9,
+58.5
+],
+"turn": [
+1455,
+39.1,
+56.2
+],
+"inside": false,
+"pre": [
+96391
+],
+"preg": []
+},
+{
+"q": 96394,
+"name": "The Restless Dead",
+"level": 15,
+"req": 10,
+"xp": null,
+"pick": [
+1455,
+33.0,
+48.2
+],
+"turn": [
+1455,
+33.0,
+48.2
+],
+"inside": false,
+"pre": [],
+"preg": []
+},
+{
+"q": 96403,
+"name": "Important Heirlooms",
+"level": 15,
+"req": 10,
+"xp": null,
+"pick": [
+1455,
+32.2,
+44.5
+],
+"turn": [
+1455,
+32.2,
+44.5
+],
+"inside": false,
+"pre": [],
+"preg": []
+}
+],
+"mlo": 15,
+"mhi": 16,
+"boss": {
+"id": 261306,
+"name": "Faldrim Anvilmar",
+"lvl": 16,
+"guess": true
+},
+"emax": 16
+},
+"Shadowfang Keep": {
+"name": "Shadowfang Keep",
+"entrance": [
+1421,
+44.8,
+67.8
+],
+"lo": 18,
+"hi": 26,
+"quests": [],
+"faction_less": true,
+"mlo": 18,
+"mhi": 26,
+"boss": {
+"id": 4275,
+"name": "Archmage Arugal",
+"lvl": 26,
+"guess": false
+},
+"emax": 26
+}
+}

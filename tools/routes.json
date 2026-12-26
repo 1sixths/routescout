@@ -1,0 +1,22 @@
+[
+ {
+  "steps": "steps_lock_v022_g.json",
+  "meta": {
+   "name": "Skum",
+   "class": "WARLOCK",
+   "race": "Scourge",
+   "note": "Plan from Rog'mar: fly to Kargath, then a long Searing Gorge loop, hearth, then Swamp of Sorrows. Level 46 around step 6. Close call: doing Searing Gorge 39,39 -> Searing Gorge 52,58 in the opposite order is only ~1 min slower. Flying where it helps saves ~3 min over riding everywhere."
+  },
+  "turnins": "turnins_lock.json"
+ },
+ {
+  "steps": "steps_pally_v021_g.json",
+  "meta": {
+   "name": "Hullyboe",
+   "class": "PALADIN",
+   "race": "Scourge",
+   "note": "Plan: level 15 around step 3, 16 around step 12, 17 around step 21."
+  },
+  "turnins": "turnins_pally.json"
+ }
+]
